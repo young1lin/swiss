@@ -6,9 +6,9 @@ A developer's pocket multitool — one tiny local process, every tool behind one
 
 swiss serves on `127.0.0.1:19999`: every MCP server an AI client needs, on HTTP paths under
 `/mcp/<name>`, plus database browsing with an agent beside the console, SSH tunnels, scheduled
-jobs, remote execution, a web terminal, supervised processes, long-term project memory, and the
-LLM providers and agents behind them — one binary with its admin panel embedded, no script
-runtime, no `node_modules`, no npx wrapper.
+jobs, remote execution, a web terminal, supervised processes, long-term project memory, task
+progress tracking, and the LLM providers, tool assistant and agents behind them — one binary
+with its admin panel embedded, no script runtime, no `node_modules`, no npx wrapper.
 
 **Why it exists:** memory. The Node.js gateway it replaced measured 113.8 MB RSS on a typical
 workload; the same workload here reads **22.4 MB** (private bytes 8.6 MB). The numbers are
@@ -41,8 +41,8 @@ Compare the archive's SHA-256 with its line in `SHA256SUMS`
 on Linux, or `shasum -a 256 <archive>` on macOS). Extract it, then put
 `swiss.exe` or `swiss` on your PATH (`swiss path on` does it for your user). Each archive also includes `LICENSE`, `NOTICE`,
 `THIRD_PARTY_NOTICES.md`, and standalone `skills/swiss/SKILL.md`,
-`skills/swiss-remote/SKILL.md` and `skills/swiss-memory/SKILL.md` for inspection before
-installing or running the binary.
+`skills/swiss-remote/SKILL.md`, `skills/swiss-memory/SKILL.md` and
+`skills/swiss-progress/SKILL.md` for inspection before installing or running the binary.
 
 ¹ macOS builds store the master key in the user's login Keychain. Desktop bundles use the
   system WKWebView and require macOS 14 or newer. Local preview bundles use ad-hoc signing,
@@ -60,16 +60,21 @@ swiss status           # check whether a gateway is already running
 swiss start            # start the gateway on 127.0.0.1:19999 and open the panel
 swiss token            # the bearer token an MCP client authenticates with
 swiss creds            # panel URL + token, ready to paste into a client
-swiss brief            # what this machine offers an arriving agent: MCP servers, the lane, remotes
+swiss brief            # what this machine offers an arriving agent: MCP servers, the lane, remotes, open tasks
+swiss tool list        # list every module tool the assistant and CLI can call
+swiss port 19999       # move the gateway port, restart on it, and repoint MCP clients
+swiss progress start --plan PLAN.md   # track a long agent task, report steps, and hand off with resume
 swiss lane run -- cargo test -j 4   # a heavy command waits for the lane's machine-wide slot, then runs
-swiss agent run "fix the failing test"   # one task for a builtin agent, headless: it reads, edits, reports
+swiss agent run "fix the failing test"   # one task for a builtin agent or assistant, headless
 ```
 
 The opt-in [`swiss` skill](src/skill_assets/SKILL.md) covers safe installation, checksum
 verification, and local checks. [`swiss-remote`](src/skill_assets/remote/SKILL.md) covers
 configured remote targets, file transfer, and run history.
 [`swiss-memory`](src/skill_assets/memory/SKILL.md) is the one skill for project memory: how
-to find what it holds, ask it a question, and save what is worth keeping. All three are
+to find what it holds, ask it a question, and save what is worth keeping.
+[`swiss-progress`](src/skill_assets/progress/SKILL.md) covers reporting checkpoints and handing
+off long agent tasks through the Progress page and CLI. All four are
 embedded in the binary, and none lands until you choose it: `swiss skill install` asks per
 skill, refusing and listing them when there is no terminal to ask at, and `swiss skill install
 <name>...` installs exactly those (`--all` for every one). A skill goes to `~/.claude/skills` for
@@ -95,9 +100,9 @@ On either desktop, running `swiss` without arguments or `swiss gui` opens the sa
 The explicit `swiss gui` command returns after launching it; use `swiss gui -f` to keep the
 window in the foreground. Linux has no desktop window: the gateway serves and a browser looks.
 The panel and AI skills are embedded in the single executable.
-**Settings → System** shows the version and build, then one table per skill directory
-swiss knows — this process's Claude and agents folders, plus any directory an install
-recorded — alongside startup and PATH settings.
+**Settings → System** shows the version, build and gateway port, then one table per skill
+directory swiss knows — this process's Claude and agents folders, plus any directory an
+install recorded — alongside startup and PATH settings.
 
 1. `swiss start` brings the gateway up on `127.0.0.1:19999` and opens the panel.
 2. On the MCP page, **Add an MCP**: a stdio command (`npx …`, `uvx …`), a remote HTTP MCP,

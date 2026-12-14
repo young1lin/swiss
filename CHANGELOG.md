@@ -6,6 +6,8 @@ All notable changes to swiss are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-14
+
 ### Added
 
 - Progress: an agent's long task in one place every agent and the owner read.
@@ -24,6 +26,11 @@ All notable changes to swiss are recorded here. The format follows
 - The UI library's `stepMark`, `stepMeter`, `stepTrack` and `stepCallout`, numbered and
   leaf flow steps, and `scrollArea`: an overlay scrollbar a workspace side or column opts
   into (SPEC §panel.ui).
+- MCP `subscriptions/listen` streams toggle notifications to held-open HTTP clients:
+  direct, `http` and `proc` adapters broadcast `notifications/tools/list_changed` and
+  `notifications/resources/list_changed` statelessly over the client's POST stream when
+  tool or resource toggles fire, and advertise `listChanged` accordingly
+  (SPEC §mcp.endpoint).
 - Plugins declare the tools an assistant can call. One registry collects them and
   `GET /api/tools` with `POST /api/tools/{name}/call` dispatches a call through a route,
   a run, or the plugin's handler (SPEC §host.tools).

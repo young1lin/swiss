@@ -6,6 +6,41 @@ swiss 的所有显著变更都记录在此;格式遵循 [Keep a Changelog](https
 
 ## [未发布]
 
+## [0.2.4] - 2026-12-14
+
+### 新增
+
+- Progress: 代理的长任务放在一处, 每个代理与主人都可读。`swiss progress start --plan PLAN.md` 把代理写下的计划转为可计数的步骤, `step` 与 `report` 记录进展, `resume` 用一份 Markdown 交接文档把任务交接给下一位代理。停止汇报的任务会显示为静默; 指向过期 `rev` 的步骤变更会被拒绝(SPEC §progress)。内嵌的 `swiss-progress` 技能指导汇报与恢复; 便携交接同时携带完整保存的文档与最新任务上下文。计划保留真实嵌套深度, 子孙步骤变更向上汇总到所有祖先; 扁平线缆导入支持完整 200 步任务深度。
+- Progress 页面: 概览优先列出受阻与静默任务, 按项目分带, 单任务页展示轨道、计划、文档与记录, 并提供复制恢复指令及交接预览与导出。`swiss brief` 同步列出未完成任务(SPEC §progress.panel, §lane.brief)。
+- UI 组件库新增 `stepMark`、`stepMeter`、`stepTrack`、`stepCallout`、带编号与叶子流程步骤, 以及 `scrollArea`: 工作区侧栏或分栏可按需启用的悬浮滚动条(SPEC §panel.ui)。
+- MCP `subscriptions/listen` 向保持打开的 HTTP 客户端流式推送开关变更通知: direct、`http` 与 `proc` 适配器在工具或资源开关触发时通过客户端 POST 流无状态广播 `notifications/tools/list_changed` 与 `notifications/resources/list_changed`, 并据此声明 `listChanged`(SPEC §mcp.endpoint)。
+- 插件可声明供助手调用的工具。单一注册表汇总全部工具, `GET /api/tools` 与 `POST /api/tools/{name}/call` 将调用经由路由、运行或插件处理函数分发(SPEC §host.tools)。
+- 工具目录覆盖 swiss、mcp、tunnels、jobs、data、process、lane、terminal、llm、remote 与 memory。每个工具可经由路由、运行或处理函数分发(SPEC §host.tools)。
+- `swiss tool list` 与 `swiss tool call`。对于命令行标志未覆盖的 operate、configure 或 exec 调用会在控制台请求确认, 无控制台时退出码为 3(SPEC §host.cli)。
+- `swiss-assistant` 运行时。在 `ASSISTANT_PROMPT` 下请求模型提供方, 接受 `autoApprove`, 并拒绝 `tools`、`secrets` 以及任何宽于 `operate` 的自动批准(SPEC §llm.assistant)。
+- 助手在会话打开时冻结的工具集上循环。已停用的模块返回 `module.off`, 新启动的模块需重建会话才可见, 声明变更返回 `tool.changed`。未获批准的 operate 调用会暂停等待; 窗口中的 configure 与 exec 调用除非本次发送选择了完全访问, 否则也会暂停; 试图修改助手自身权限的调用返回 `assistant.self`(SPEC §llm.assistant)。
+- 助手窗口的权限选择: 先询问(默认)或完全访问, 后者经确认对话框后无需卡片即可执行 operate、configure 与 exec。凭据仍须单独询问。权限档位变动后本次发送会以 `Approval now:` 告知模型(SPEC §llm.assistant, SPEC §panel.assistant)。
+- Data 页的代理栏移入 `chat/`, `data-agent.ts` 继续重导出页面与测试已使用的名称。
+- 助手窗口路由: `assistant/stream`、`conversation`、`conversations`、`context`、`reopen` 与 `compact`。窗口会话的任务类型为 `assistant`, 与 CLI 的 `assistant.run` 并列(SPEC §llm.assistant)。
+- `swiss` 技能与 `SETUP.md` 补充了调用工具、运行助手与保存凭据的用法。凭据值绝不进入命令行参数或提示词。
+- `swiss_secret_request`。助手按名称请求凭据, 用户在关闭回显后直接写入凭据库, 凭据值绝不进入提示词、流帧、审批决策或模型回复。本身已含凭据的提示词会以 `prompt.secret` 拒绝(SPEC §llm.assistant)。
+- `swiss_config_show`、`swiss_config_plan`、`swiss_config_apply` 与 `swiss_config_remove`。计划与写入复用 setup 核心, 内存中保留最新 32 份计划, 仅在 diff 仍匹配时才写入(SPEC §host.tools)。
+- exec 与 configure 工具: `mcp_call`、`mcp_restore`、`jobs_run`、`tunnels_port_free`、`tunnels_trust`、`swiss_skill_install`, 以及 remote 的 exec、write、sync 与 pull 运行(SPEC §host.tools)。
+- `swiss agent run` 驱动助手。`agents/run/stream` 按运行时分发。无人值守运行时会拒绝标志未覆盖的调用并将其列为 `needsHuman`, CLI 退出码为 3; `--yes operate` 与 `--allow configure,exec` 覆盖对应级别, 其余由控制台审批(SPEC §llm.cli)。
+- 网关端口支持迁移: 系统页的网关端口行、`swiss port <port>` 与助手的 `swiss_port_set`(在先询问模式下仍会确认)。网关在新端口重启并持久保留供后续启动使用, 新端口失败时自动回退旧端口; 除非显式取消, 会同步重指 Claude Code、Codex 与 Cursor; 面板携带登录态与偏好跟随跳转(SPEC §host.port)。
+- 助手的 `swiss_config_schema` 读取 `swiss_config_plan` 片段允许的结构: 各节的键、必填字段与规则, 或用 `plugins.<id>` 查询单个插件配置。助手因此可根据自然语言创建 SSH 连接、远程目标或 MCP, 密码走凭据对话框(SPEC §host.tools)。
+- 助手覆盖面板其余操作: 删除凭据、刷新已安装技能、开机自启、加入 PATH、设置/重命名与分组移动、重命名 MCP、列出其工具、开关单个工具或资源、清空 MCP 流量, 以及保存定时任务(因定时任务会无人值守运行, 归为 exec)(SPEC §host.tools)。
+
+### 变更
+
+- 规范的 llm 章节拆分为分篇目录, 各节内容不变(SPEC §llm)。
+- 助手窗口与 Data 面板的模型与推理强度选择器对齐 DSH 样式: 按钮显示模型并在其后淡显推理强度, 菜单中的模型与推理强度行各自在末尾尖括号前淡显当前值。在列表中按 Escape 返回这两行(SPEC §data.agent, SPEC §panel.ui)。
+
+### 修复
+
+- 代理回复中的链接现在以强调色显示; 此前误用主按钮文字的白色, 导致在页面上消失。
+- 凭据对话框中助手的说明文字现在落在卡片内边距内; 此前贴在卡片边缘绘制。
+
 ## [0.2.3] - 2026-11-15
 
 ### 新增
