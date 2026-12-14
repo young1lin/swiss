@@ -51,6 +51,11 @@ All notable changes to swiss are recorded here. The format follows
   with no human denies a call the flags do not cover and lists it as `needsHuman`; the CLI
   exits 3. `--yes operate` and `--allow configure,exec` cover those classes, and a console
   approves the rest (SPEC §llm.cli).
+- The gateway's port can be moved: the System page's Gateway port row, `swiss port <port>`,
+  and the assistant's `swiss_port_set`, which asks under Ask first. The gateway restarts on
+  the new port, keeps it for every later start, and comes back to the old one when the new
+  one fails. Claude Code, Codex and Cursor are repointed unless the move says not to. The
+  page follows, signed in, with its preferences (SPEC §host.port).
 - The assistant's `swiss_config_schema` reads what a fragment for `swiss_config_plan` may say:
   each section's keys, required fields and rules, or `plugins.<id>` for one plugin's config.
   So the assistant can create an SSH connection, a remote target or an MCP from a plain ask,

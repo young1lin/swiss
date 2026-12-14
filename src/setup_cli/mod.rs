@@ -45,7 +45,7 @@ use crate::daemon::{resolve_port, start_daemon, StartOptions, StartResult};
 use crate::remote_cli::{decode_text, read_path_or_stdin, Gateway};
 use manifest::Manifest;
 pub use ask::ask_on;
-pub use connect::{connect_on, ConnectEnv};
+pub use connect::{connect_on, pointing_at, repoint, ConnectEnv};
 pub use manifest::schema as manifest_schema;
 pub use plan::Options;
 pub use show::show_at;

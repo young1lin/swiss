@@ -49,6 +49,7 @@ mod mcp_keys;
 mod revisions;
 mod knowledge;
 mod tools;
+mod port;
 
 use std::sync::Arc;
 

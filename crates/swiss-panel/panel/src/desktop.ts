@@ -99,6 +99,14 @@ export function desktopQuit(): boolean {
   return true;
 }
 
+/** Hand the window to the gateway's new port (SPEC §host.port): the shell opens that port's
+ *  window and goes. A window belongs to one port, so it cannot simply load the new origin. */
+export function desktopMove(port: number): boolean {
+  if (!desktopMode()) return false;
+  (window as DesktopWindow).ipc?.postMessage("move:" + String(port));
+  return true;
+}
+
 export function initDesktop(): () => void {
   if (!desktopMode()) return () => { /* No listeners in a browser. */ };
   const host = window as DesktopWindow;

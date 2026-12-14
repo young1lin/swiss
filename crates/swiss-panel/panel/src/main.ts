@@ -54,12 +54,16 @@ import { closeSheet, initSheet, sheetOpen } from "./ui/sheet.js";
 import { grip } from "./ui/grip.js";
 import { initDesktop } from "./desktop.js";
 import { mountAssistant } from "./assistant/dock.js";
+import { adoptCarry } from "./port-follow.js";
 
 /* The dictionary resolves before anything paints (SPEC §panel.i18n): this top-level await is
    the whole reason a Chinese screen never flashes English chrome — every statement below
    (theme wiring, fold maps, showApp) runs with the dictionary already installed. The views'
    modules have evaluated by import time already, which is exactly why they may only CALL
    tr() at paint time, never at module top level (L7). */
+// A gateway that just moved here holds the moved page's storage: taken once, then a reload
+// (SPEC §host.port). Asked beside the dictionary, so a boot with nothing carried waits for neither.
+void adoptCarry();
 await loadLocale();
 paintChrome();
 initDesktop();

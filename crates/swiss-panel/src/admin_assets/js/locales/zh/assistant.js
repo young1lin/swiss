@@ -129,6 +129,7 @@ const assistant                         = {
   "assistant.tool.swiss_skills": "技能",
   "assistant.tool.swiss_update_check": "检查更新",
   "assistant.tool.swiss_skill_install": "安装技能",
+  "assistant.tool.swiss_port_set": "更改网关端口",
   "assistant.tool.swiss_skills_refresh": "刷新已安装技能",
   "assistant.tool.swiss_autostart_set": "登录时启动",
   "assistant.tool.swiss_path_set": "swiss 加入 PATH",

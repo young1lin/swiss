@@ -162,6 +162,10 @@ On Windows or macOS, double-click the app or run swiss without arguments to open
   autostart [on|off]
                    show, enable or disable start-at-sign-in — a registry Run value on
                    Windows, a LaunchAgent on macOS, a systemd user unit on Linux
+  port [<port>] [--no-clients]
+                   show the gateway's port, or move it there: a running gateway restarts on
+                   the new port, which is saved, and the Claude Code, Codex and Cursor entries
+                   on the old one are rewritten unless --no-clients
   path [on|off]    show, add or remove swiss on your own PATH — this exe's folder in the
                    user Path on Windows, a ~/.local/bin/swiss symlink elsewhere
   update [--apply] [--force]
@@ -1428,6 +1432,8 @@ pub async fn main(argv: Vec<String>) -> i32 {
         Some("agent") => return crate::agent_cli::main(argv[1..].to_vec()).await,
         // A tool's arguments are free-form JSON, and a call asks on the console (SPEC §host.cli).
         Some("tool") => return crate::tool_cli::main(argv[1..].to_vec()).await,
+        // A move restarts the gateway elsewhere and waits for it (SPEC §host.port).
+        Some("port") => return crate::port_move::main(argv[1..].to_vec()).await,
         _ => {}
     }
     run(&argv, &PrintIo, &RealOps).await

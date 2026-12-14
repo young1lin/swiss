@@ -55,6 +55,7 @@ import { call, loadStatus, presetAgent } from "../views/llm-core.js";
 import { conversationNode, firstLine, promptTurn, runHow, sourceLabel, toolIcon } from "../views/llm-history.js";
 import type { LlmDialogue, LlmRunRow } from "../views/llm-history.js";
 import { streamAsk } from "../views/llm-stream.js";
+import { followAssistantMove } from "../port-follow.js";
 import { activePage, pluginInventory } from "../page-registry.js";
 import { modelPicker } from "../chat/model-pick.js";
 import type { ModelOwn } from "../chat/model-pick.js";
@@ -664,6 +665,8 @@ async function send(talk: Talk, text: string, reveal = true): Promise<boolean> {
     onToolResult: (payload: Record<string, unknown>): void => {
       if (talk.gen !== myGen) return;
       if (payload.name === "data_ask") settleSteps(dbSend);
+      // The gateway goes once this send has answered; the page follows it (SPEC §host.port).
+      if (payload.name === "swiss_port_set" && payload.ok !== false) followAssistantMove(String(payload.text || ""));
       if (typeof payload.ms !== "number") return;
       talk.usage.toolMs += payload.ms;
       paintStats(talk);

@@ -417,7 +417,7 @@ async fn catalog() -> Catalog {
         .set_handler(
             "swiss",
             "swiss_status",
-            swiss::assistant_catalog::swiss_status_handler(host.clone(), std::time::Instant::now()),
+            swiss::assistant_catalog::swiss_status_handler(host.clone(), std::time::Instant::now(), 19999),
         )
         .expect("status");
     services

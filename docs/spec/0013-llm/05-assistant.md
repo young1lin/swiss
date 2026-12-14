@@ -214,6 +214,11 @@ result bounded at 64 KiB. A statement counts as staged when the agent staged it,
 under the cap, or a console opened holding it. Stop ends the db agent's run with the assistant's
 (`cancelled`).
 
+**A port move.** `swiss_port_set {port, clients?}` restarts the gateway on another port
+(§host.port). The gateway waits for every assistant send under way to end, at most two
+minutes, so the answer that says so reaches the window, and the window follows the gateway.
+`swiss_status` carries the current `port`.
+
 (`an_assistant_agent_parses_and_refuses_tools_secrets_and_a_wide_auto_approve`,
 `no_consumer_but_the_window_and_the_cli_runs_an_assistant`,
 `the_manifest_is_frozen_at_open_and_replayed_byte_for_byte`,

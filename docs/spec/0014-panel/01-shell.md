@@ -781,6 +781,10 @@ locale part. The agent behind it is a `swiss-assistant` agent (§llm.assistant).
   glyph and name, shimmering until it answers, then its span, a failure tagged *error* - and
   they stop shimmering when the data_ask answers or the send ends; a next data_ask starts its
   own list (2026-11-21: a data_ask read as a blank wait).
+- **A port move.** A `swiss_port_set` that answered ok moves the gateway (§host.port): the
+  window posts `/api/gateway/port/follow` with this origin's storage, which signs it in on the
+  new port, says *Moving to port N*, and follows the gateway as the System page does
+  (`system-port.test.ts`).
 - **Refusals** read in their own sentences (§panel.i18n served codes): `busy`,
   `assistant.freeze`.
 - **Idle cost.** Nothing runs or polls until the window opens and a send goes; the button is one

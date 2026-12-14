@@ -249,9 +249,16 @@ never shown again, and a forgotten one is re-stored, never revealed.
   terminal would otherwise never clear. That read never checks or applies.
   **Diagnostics** copies counts and states only — no names, paths, hostnames, tokens, or
   connection strings — and a failed read is that line's `unavailable`.
-- **This machine** holds start at sign-in (`/api/autostart`) and swiss on the user's PATH
-  (`/api/user-path`): the OS is the store, no revision (§host.cli). A PATH change toasts that
-  only new terminals see it. A gateway without a route shows no row for it.
+- **This machine** holds the gateway's port (`/api/gateway/port`), start at sign-in
+  (`/api/autostart`) and swiss on the user's PATH (`/api/user-path`): the OS is the store, no
+  revision (§host.cli). A PATH change toasts that only new terminals see it. A gateway without
+  a route shows no row for it. The port row names the address, and **Change** opens a sheet:
+  the new port (1024 to 65535, checked before anything is posted), *Point Claude Code, Codex
+  and Cursor at the new port* (on by default), and that swiss restarts there and keeps it.
+  **Move** posts the port, that choice and this origin's storage. A refusal is its served
+  sentence (`port.*`) and the sheet stays; a 202 closes it, the pane says *Moving to port N*,
+  and the page follows the gateway (§host.port). While a move runs the row says where to and
+  holds its button (`system-port.test.ts`).
 - **AI skills** (`views/system-skills.ts`) reads `GET /api/skills` on mount and explicit Refresh.
   One table per seat: Claude Code or other agents, the directory, and whether it came from
   this process, from the ledger, or both. Each shipped skill has its state in that seat.

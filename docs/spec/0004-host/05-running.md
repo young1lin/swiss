@@ -46,7 +46,7 @@ dispatch; `gui --help` and `gui --version` finish without opening a window.
   (`gui::tests::the_mac_webview_store_is_stable_and_isolates_homes_and_ports`).
 - **Window integration.** The native caption follows the panel's resolved light/dark theme
   and plugin name, while Windows keeps ownership of dragging, resizing, snapping and the
-  window buttons. The narrow WebView bridge accepts only theme, caption and zoom messages
+  window buttons. The narrow WebView bridge accepts only theme, caption, zoom and move messages
   from `http://127.0.0.1:<this port>/`; other origins, paths, ports and commands are refused.
   The startup HTML cannot be revisited after panel navigation: Back and Forward still traverse
   the panel's own history. The desktop replaces browser context menus with the panel's localized
@@ -63,6 +63,13 @@ dispatch; `gui --help` and `gui --version` finish without opening a window.
   intermediate border coordinates never replace the normal window's restore position.
   `gui::desktop::tests` covers preference recovery, monitor removal and bridge validation;
   native caption theme, minimize/restore and persistence are walked on 19998 (§testing.live).
+- **A moved gateway.** The panel posts `move:<port>` once its gateway answers on the port it
+  moved to (§host.port). A window belongs to one port, so a window for the new port takes over:
+  this one saves its preferences, gives them to `gui-window-<port>.json` when that file does not
+  exist, launches the new port's window with `SWISS_PORT` set to it (an inherited value would
+  sign it into the port that was left), and exits once that launch succeeded; a failed launch
+  keeps this window. Only this window's own origin may send it, and only for a port from 1024
+  that is not its own (`gui::desktop::tests::the_panel_hands_the_window_to_the_port_its_gateway_moved_to`).
 
 ## §host.daemon — Daemon, pid file, logs, build stamp
 
@@ -118,6 +125,80 @@ dispatch; `gui --help` and `gui --version` finish without opening a window.
 - **Orphan reaping.** The kill-on-close job holds only while the gateway lives; after a hard
   kill the next boot tree-kills the pids in `.proc-pids-<port>.json` — after probing the port
   (a live instance's ledger is left alone) and skipping any live pid that is not a descendant.
+
+## §host.port — Moving the gateway to another port
+
+A move is a restart elsewhere. The gateway hands its port to a detached process of its own,
+exits, and that process starts it on the new port and saves the port for every later start
+(`gateway.config.json`'s `port`; `SWISS_PORT` still wins, §host.daemon). Three callers ask for
+one: the System page's sheet (§panel.settings), the assistant's `swiss_port_set` (configure,
+so Ask first asks, §host.tools) and `swiss port <port>` in a terminal.
+
+- **Routes.** `GET /api/gateway/port` is `{port, url, moving, last}`: `moving` the port a move
+  in this process is going to, else null; `last` the record of the last move, with a masked
+  `logTail` when the new gateway failed to start. `POST
+  /api/gateway/port {port, clients?, carry?}` asks for one and answers 202 `{from, port, url,
+  clients, restarting: true}`. `clients` (default true) rewrites the Claude Code, Codex and
+  Cursor entries that point at the old port, as `swiss connect` writes them, from the user's own
+  config homes. `carry` is the page's storage (below).
+- **Refusals** carry `params.port`, so the panel says them in its own words: 400 `port.invalid`
+  (no integer port, a non-boolean `clients`, a `carry` that is not a map of strings), 400
+  `port.range` (outside 1024 to 65535), 409 `port.same`, 409 `port.busy` (something answers
+  there, or a bind on loopback or on the listen host fails, as a Windows excluded range does),
+  409 `port.moving` (one move at a time; its port is the one under way), 409
+  `port.cannotDetach` (the gateway runs in a job that kills its children; `swiss port` from an
+  independent terminal can supply the worker), 500 `port.spawn`, 503
+  `port.unmounted` (a composition with no hand-off, as the test harness).
+- **The hand-off.** The route spawns `swiss port <to> --from <from> --pid <self>
+  [--no-clients]` detached (§host.daemon Detach), its output in `<data>/port-move.log`, and
+  then shuts the gateway down: 300 ms after answering a person; for an assistant caller
+  (`assistant:<run>`), once no assistant send is under way (at most two minutes) and 500 ms
+  more, so the answer that says so reaches the window. The hand-off waits for the old pid to
+  exit (at most five minutes; past that nothing starts), drops that pid's pid file, and starts
+  the gateway on the new port (60 s). When that start fails it starts it on the old port again,
+  so a failed move never leaves the machine without a gateway. Then it rewrites the clients.
+  `<data>/port-move.json` is the record: `{from, to, at, state: moving|done, ok, done?, back?,
+  error?, clients?, clientsError?}`.
+- **Signing in there.** The session cookie is per port (`swiss_session_<port>`, §host.session)
+  and signed with the home's key, so the old gateway mints the new port's cookie and the 202
+  sets it; a browser sends a cookie to every port of its host. `POST
+  /api/gateway/port/follow {carry?}` does the same for a page that did not post the move (the
+  assistant window): 200 `{port, url}` with the cookie while a move is under way, else 409
+  `port.none`.
+- **Storage.** localStorage is per origin, and the new port is another origin. The page posts
+  its whole storage as `carry` with the move or the follow; the gateway writes
+  `<data>/port-move-carry.json` `{from, to, atMs, storage}`. `GET /api/gateway/port/carry` on
+  the new port answers `{storage}` once, deleting the file, when `to` is this port and it is
+  under 15 minutes old; any other file is deleted and the answer is `{storage: null}`. At boot
+  the panel takes it: it clears this origin's storage, writes every key, and reloads. The
+  storage rides the signed-in session, never the URL or `window.name`, which any page linking
+  to the panel could write: a planted key could switch the assistant to Full access.
+- **Following.** The page polls `<new origin>/health` (no-cors) and its own `/health` every
+  500 ms. When the new port answers, a desktop window posts `move:<port>` (§host.gui) and a
+  browser tab opens the same path on the new origin. Its own origin going down and answering
+  again means the move came back: the page says so, from `last.back`, and repaints. Past five
+  minutes it says the new port has not answered and names `swiss port`.
+- **The command.** `swiss port` prints the port, the address and the last move (`--json` the
+  same as one document). `swiss port <port>` with no gateway running saves the port and says
+  when `SWISS_PORT` overrides it; with one running, it posts the move with `clients: false`,
+  waits for the record to say done (at most 330 s), and rewrites the clients from the
+  terminal's own environment, so a `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set there counts.
+  `--no-clients` leaves them.
+- **An independent terminal.** On `409 port.cannotDetach`, the terminal starts a detached
+  worker from its own job. The worker announces its source, destination and process identity
+  under a fresh ticket in this home. The terminal resubmits the move with `terminalHandoff`
+  holding that ticket. The same admin gate, port checks and single-move reservation apply.
+  The gateway records its own PID and executable for the worker, then claims the ready file
+  with a rename before shutting down. A worker that receives no hand-off cancels its ticket
+  after 30 seconds. Once claimed, the worker completes the restart, rollback and requested
+  client rewrites even if the terminal closes. A terminal that cannot detach a worker leaves
+  the gateway running.
+
+Tests: `port_move::tests` (the command line, the refusals, one move at a time),
+`tests/adminapi/port.rs` (the routes, the hand-off planned once, the follow, the carry once and
+stale, a gateway that cannot detach), `gui::desktop::tests::the_panel_hands_the_window_to_the_port_its_gateway_moved_to`,
+`system-port.test.ts` (the row, the sheet, a refusal, following in a tab and a window, a move
+that came back, the assistant's follow, the carry taken once). Walked on 19998 (§testing.live).
 
 ## §host.ops — Production, the test instance, deploys
 

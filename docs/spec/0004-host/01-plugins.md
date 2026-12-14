@@ -314,6 +314,7 @@ tools. Route bindings follow the mounted API:
 | | `swiss_skills` | read | `GET /api/skills` |
 | | `swiss_update_check` | read | `GET /api/update/check` |
 | | `swiss_skill_install` | configure | `POST /api/skills/install` |
+| | `swiss_port_set` | configure | `POST /api/gateway/port` (§host.port) |
 | | `swiss_skills_refresh` | configure | `POST /api/skills/refresh` |
 | | `swiss_autostart_set`, `swiss_path_set` | configure | `PUT /api/autostart`, `PUT /api/user-path` |
 | | `swiss_groups_set`, `swiss_group_rename`, `swiss_group_move` | configure | `PUT /api/groups/{scope}`, `POST …/rename`, `PUT …/members/{id}` (§host.groups) |

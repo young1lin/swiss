@@ -146,6 +146,7 @@ const TOOL_LABELS                         = {
   swiss_config_remove: tk("assistant.tool.swiss_config_remove"),
   swiss_secret_request: tk("assistant.tool.swiss_secret_request"),
   swiss_skill_install: tk("assistant.tool.swiss_skill_install"),
+  swiss_port_set: tk("assistant.tool.swiss_port_set"),
   swiss_skills_refresh: tk("assistant.tool.swiss_skills_refresh"),
   swiss_autostart_set: tk("assistant.tool.swiss_autostart_set"),
   swiss_path_set: tk("assistant.tool.swiss_path_set"),
@@ -274,6 +275,14 @@ const SERVED_CODES                         = {
   "args.invalid": tk("served.argsInvalid"),
   failed: tk("served.failed"),
   busy: tk("served.assistantBusy"),
+  "port.invalid": tk("served.portInvalid"),
+  "port.spawn": tk("served.portSpawn"),
+  "port.unmounted": tk("served.portUnmounted"),
+  "port.range": tk("served.portRange"),
+  "port.same": tk("served.portSame"),
+  "port.busy": tk("served.portBusy"),
+  "port.moving": tk("served.portMoving"),
+  "port.cannotDetach": tk("served.portCannotDetach"),
 };
 
 /** A refusal's words: its code's own copy, filled from `params`; a code this build does not

@@ -90,7 +90,7 @@ pub fn swiss_tools() -> Vec<ToolDecl> {
             "swiss_status",
             ToolEffect::Read,
             "Gateway status",
-            "Build, uptime and each module's state. An assistant caller also gets toolsCurrent, missing and off.",
+            "Build, the port the gateway listens on, uptime and each module's state. An assistant caller also gets toolsCurrent, missing and off.",
             NONE,
             NO,
         ),
@@ -221,6 +221,18 @@ pub fn swiss_tools() -> Vec<ToolDecl> {
             "/api/update/check",
             NONE,
             NO,
+        ),
+        configure(
+            "swiss_port_set",
+            "Move the gateway's port",
+            "Move the gateway to another port, 1024 to 65535. It restarts there once this send has answered, so say so in the answer; the port is saved for every later start and the panel follows. The current port is in swiss_status.",
+            "POST",
+            "/api/gateway/port",
+            &[
+                ("port", "integer", "The new port."),
+                ("clients", "boolean", "Rewrite the Claude Code, Codex and Cursor entries that point at the old port. Default true."),
+            ],
+            &["port"],
         ),
         configure(
             "swiss_skill_install",
@@ -671,15 +683,15 @@ pub fn tunnel_switch(tools: Arc<swiss_host::services::tools::ToolRegistry>, verb
     })
 }
 
-pub fn swiss_status_handler(host: Arc<PluginHost>, booted: Instant) -> ToolHandler {
+pub fn swiss_status_handler(host: Arc<PluginHost>, booted: Instant, port: u16) -> ToolHandler {
     Arc::new(move |_args, caller| {
         let host = host.clone();
         let caller = caller.clone();
-        Box::pin(async move { Ok(status_body(&host, booted, &caller)) })
+        Box::pin(async move { Ok(status_body(&host, booted, port, &caller)) })
     })
 }
 
-fn status_body(host: &PluginHost, booted: Instant, caller: &str) -> Value {
+fn status_body(host: &PluginHost, booted: Instant, port: u16, caller: &str) -> Value {
     let mut rows: Vec<(String, Value)> = host
         .plugins()
         .iter()
@@ -705,6 +717,7 @@ fn status_body(host: &PluginHost, booted: Instant, caller: &str) -> Value {
     let uptime_ms = u64::try_from(booted.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut body = Map::new();
     body.insert("build".into(), crate::app::build_info());
+    body.insert("port".into(), json!(port));
     body.insert("uptimeMs".into(), json!(uptime_ms));
     body.insert(
         "modules".into(),
@@ -859,6 +872,7 @@ mod tests {
         route(&found("tunnels_port_free"), ToolEffect::Exec, "POST", "/api/tunnels/port/{port}/free");
         route(&found("tunnels_trust"), ToolEffect::Configure, "POST", "/api/tunnels/connections/{id}/trust");
         route(&found("swiss_skill_install"), ToolEffect::Configure, "POST", "/api/skills/install");
+        route(&found("swiss_port_set"), ToolEffect::Configure, "POST", "/api/gateway/port");
         route(&found("swiss_secret_delete"), ToolEffect::Configure, "DELETE", "/api/secrets/{name}");
         route(&found("swiss_skills_refresh"), ToolEffect::Configure, "POST", "/api/skills/refresh");
         route(&found("swiss_autostart_set"), ToolEffect::Configure, "PUT", "/api/autostart");
@@ -891,7 +905,7 @@ mod tests {
     #[test]
     fn every_tool_has_a_label_in_both_locales() {
         let mut names = names();
-        assert_eq!(names.len(), 74, "{names:?}");
+        assert_eq!(names.len(), 75, "{names:?}");
         // The window's page tools are the runtime's own, labelled beside the modules' tools.
         names.extend(swiss_plugins::llm_assistant::page::NAMES.iter().map(|name| name.to_string()));
         names.sort();
@@ -919,7 +933,7 @@ mod tests {
                 panic!("{module} did not register: {err}");
             });
         }
-        assert_eq!(tools.list().len(), 74);
+        assert_eq!(tools.list().len(), 75);
     }
 
     #[tokio::test]
@@ -958,7 +972,7 @@ mod tests {
         let host = Arc::new(swiss_host::host::PluginHost::new(
             swiss_host::config_store::ConfigStore::memory(json!({"revision": 1, "plugins": {}})),
         ));
-        let handler = swiss_status_handler(host, std::time::Instant::now());
+        let handler = swiss_status_handler(host, std::time::Instant::now(), 19998);
         let api = handler(json!({}), "api".to_string()).await.expect("status");
         assert!(api.get("toolsCurrent").is_none(), "{api}");
         assert!(api.get("approval").is_none(), "{api}");

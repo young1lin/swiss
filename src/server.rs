@@ -342,6 +342,7 @@ pub async fn run_gateway() -> Result<(), String> {
         .update_check
         .set(Arc::new(crate::update_check::GithubUpdateCheck));
     let _ = ctx.update_apply.set(crate::update::real_spawner());
+    let _ = ctx.port_move.set(crate::port_move::real(cfg.host.clone()));
     // A previous apply's parked exe is no longer needed once this process is the one
     // that came up. A live updater still holds the lock, and its `.old` stays until
     // that process exits. Off the accept path: the listener does not wait for the delete.
@@ -575,7 +576,7 @@ pub async fn run_gateway() -> Result<(), String> {
         .set_handler(
             "swiss",
             "swiss_status",
-            crate::assistant_catalog::swiss_status_handler(host.clone(), booted),
+            crate::assistant_catalog::swiss_status_handler(host.clone(), booted, ctx.port),
         )
         .expect("swiss_status handler");
     services

@@ -130,7 +130,7 @@ impl Preferences {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Message { Theme(bool), Title(String), Zoom(i8), Quit }
+pub enum Message { Theme(bool), Title(String), Zoom(i8), Quit, Move(u16) }
 
 pub fn message(origin: &str, port: u16, body: &str) -> Option<Message> {
     let origin = reqwest::Url::parse(origin).ok()?;
@@ -149,6 +149,14 @@ pub fn message(origin: &str, port: u16, body: &str) -> Option<Message> {
         // with it instead of lingering as a zombie that the next `swiss gui` can only raise
         // (2026-11-01: the tray's Exit was the only way back in).
         "quit:" => Some(Message::Quit),
+        // The gateway behind this window moved and answers on the new port (SPEC §host.port):
+        // a window belongs to one port, so a window for that port takes over from this one.
+        _ if body.starts_with("move:") => body
+            .strip_prefix("move:")
+            .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(crate::port::as_listen_port)
+            .filter(|to| *to >= crate::port_move::MIN_PORT && *to != port)
+            .map(Message::Move),
         _ => body.strip_prefix("title:").filter(|title| {
             !title.is_empty() && title.chars().count() <= 128 && !title.chars().any(char::is_control)
         }).map(|title| Message::Title(title.into())),
@@ -233,6 +241,16 @@ mod tests {
         // and nothing else may spell its way in.
         assert_eq!(message("http://127.0.0.1:19999/", 19998, "quit:"), None);
         assert_eq!(message("http://127.0.0.1:19998/", 19998, "quit:now"), None);
+    }
+
+    #[test]
+    fn the_panel_hands_the_window_to_the_port_its_gateway_moved_to() {
+        assert_eq!(message("http://127.0.0.1:19998/", 19998, "move:20431"), Some(Message::Move(20431)));
+        // Only a port a gateway may listen on, never its own, never from another page.
+        for body in ["move:19998", "move:80", "move:0", "move:70000", "move:", "move:20431x", "move: 20431"] {
+            assert_eq!(message("http://127.0.0.1:19998/", 19998, body), None, "{body}");
+        }
+        assert_eq!(message("http://127.0.0.1:20431/", 19998, "move:20431"), None);
     }
 
     #[test]

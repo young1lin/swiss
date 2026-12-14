@@ -396,7 +396,7 @@ fn claim_pid_file(rec: &PidRecord) {
 /// A record naming some other live process is not this start's to delete: in a racing start the
 /// winner has already written its own, and removing it left `swiss stop` answering "not
 /// running" over a gateway that was up and serving (2026-11-01).
-fn drop_own_pid_file(port: u16, pid: u32) {
+pub(crate) fn drop_own_pid_file(port: u16, pid: u32) {
     if read_pid_file(port).is_some_and(|rec| rec.pid == pid) {
         remove_pid_file(port);
     }
@@ -475,7 +475,7 @@ async fn wait_for_port_closed(client: &reqwest::Client, port: u16, timeout_ms: u
     }
 }
 
-async fn wait_until_dead(pid: u32, timeout_ms: u64) -> bool {
+pub(crate) async fn wait_until_dead(pid: u32, timeout_ms: u64) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms);
     loop {
         if !is_pid_alive(pid) {

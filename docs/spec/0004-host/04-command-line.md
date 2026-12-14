@@ -6,11 +6,12 @@ Part 04 of [§host](README.md), chapter 0004 of the [swiss specification](../../
 
 `swiss start | stop | restart | status | logs | token | creds | open | gui | export | import
 <file> | skill list [--json] | skill install [<name>... | --all | --installed] | autostart [on|off] |
-path [on|off] | update | serve | remote … | run … | process … | agent run … | api <METHOD> <path> [json | --body-file <path|->] | tool list [--json] | tool call <name> [json | --body-file <path|->] [--yes operate] [--allow configure,exec] | secret set <name> [--from <source>] | secret ask <name>... [--wait <seconds>] | connect <claude|codex|cursor> [--mcp <name>]... [--replace] | setup …`. Options: `-p/--port` (start: listen and save as default; others: which instance),
+path [on|off] | port [<port> [--no-clients]] | update | serve | remote … | run … | process … | agent run … | api <METHOD> <path> [json | --body-file <path|->] | tool list [--json] | tool call <name> [json | --body-file <path|->] [--yes operate] [--allow configure,exec] | secret set <name> [--from <source>] | secret ask <name>... [--wait <seconds>] | connect <claude|codex|cursor> [--mcp <name>]... [--replace] | setup …`. Options: `-p/--port` (start: listen and save as default; others: which instance),
 `-f` (start: foreground; logs: follow), `--no-open`, `-n/--lines` (default 200), `--force`,
 `--json`, `-h`, `-v`. `swiss --help` is the reference text; `remote` and `run` are §remote,
 `process` is §process.cli.
 
+- **`port`** — shows the gateway's port and its last move, or moves it to another (§host.port).
 - **`api`** — one admin call signed with the CLI key; what scripts use instead of curl.
   `--body-file` takes the body from a file, or stdin for `-`, rather than argv, where a value lands
   in the process list and the transcript and Windows PowerShell 5.1 strips its quotes. A file or

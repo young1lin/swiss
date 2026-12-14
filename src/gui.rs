@@ -80,7 +80,19 @@ pub async fn launch_sequence(opts: StartOptions) -> Result<String, String> {
 /// native event loop; this process reports the spawn and returns instead of waiting for Exit.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn launch(port: Option<u16>) -> i32 {
-    let port = port.unwrap_or_else(daemon::resolve_port);
+    spawn_window(port.unwrap_or_else(daemon::resolve_port), false)
+}
+
+/// The window for a gateway that just moved to `port` (SPEC §host.port). Its sign-in resolves
+/// the port the way every launch does, so `SWISS_PORT` names the new port: a value inherited
+/// from the old window's launcher would sign it into the port that was left.
+#[cfg(any(windows, target_os = "macos"))]
+fn launch_moved(port: u16) -> i32 {
+    spawn_window(port, true)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn spawn_window(port: u16, moved: bool) -> i32 {
     // The child must not inherit a wrapper's output pipe (that is the hang this launcher
     // removes), yet a window that dies before its event loop paints still has to say why - a
     // macOS failure would otherwise be entirely silent, and a double-clicked app has no
@@ -92,6 +104,9 @@ pub fn launch(port: Option<u16>) -> i32 {
         .stdin(std::process::Stdio::null())
         .stdout(stdout)
         .stderr(stderr);
+    if moved {
+        command.env("SWISS_PORT", port.to_string());
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -700,6 +715,21 @@ fn shell(
                     // window before it goes: the gateway behind this window is already gone.
                     prefs.save(&prefs_path);
                     std::process::exit(0);
+                }
+                desktop::Message::Move(to) => {
+                    // The window is one gateway's: its instance claim, its preferences and its
+                    // navigation all carry the port. The panel sends this once the gateway
+                    // answers on `to`, so a window for `to` takes over, placed where this one
+                    // stood, and this one goes. A failed launch keeps this window, which still
+                    // says what happened.
+                    prefs.save(&prefs_path);
+                    let next = swiss_core::paths::data_dir().join(format!("gui-window-{to}.json"));
+                    if !next.exists() {
+                        prefs.save(&next);
+                    }
+                    if launch_moved(to) == 0 {
+                        std::process::exit(0);
+                    }
                 }
                 desktop::Message::Zoom(step) => {
                     let zoom = if step == 0 { 1.0 } else { ((prefs.zoom * 10.0).round() + f64::from(step)) / 10.0 }.clamp(0.8, 1.5);

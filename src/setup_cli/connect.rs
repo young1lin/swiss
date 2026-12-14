@@ -154,6 +154,84 @@ pub async fn connect_on(port: u16, started: bool, client: &str, mcps: &[String],
     report.finish()
 }
 
+/// The entries of the three clients that point at this machine's gateway on `from`, by client
+/// (SPEC §host.port): what a port move rewrites. A client whose list cannot be read has none.
+pub fn pointing_at(from: u16, env: &ConnectEnv) -> Vec<(&'static str, Vec<String>)> {
+    let mut found = Vec::new();
+    let claude = claude_list(&env.claude).map(|text| claude_pointing(&text, from)).unwrap_or_default();
+    let codex = std::fs::read_to_string(env.codex_home.join("config.toml")).map(|text| codex_pointing(&text, from)).unwrap_or_default();
+    let cursor = std::fs::read_to_string(env.home.join(".cursor").join("mcp.json")).map(|text| cursor_pointing(&text, from)).unwrap_or_default();
+    for (client, names) in [("claude", claude), ("codex", codex), ("cursor", cursor)] {
+        if !names.is_empty() {
+            found.push((client, names));
+        }
+    }
+    found
+}
+
+/// Point every entry [`pointing_at`] finds on `from` at the gateway on `to`, with the client's
+/// own token as `connect --replace` writes it. The gateway on `to` must be up: it holds the
+/// tokens. A client with no such entry is not touched.
+pub async fn repoint(from: u16, to: u16, env: &ConnectEnv) -> (Value, i32) {
+    let gw = Gateway::at(to);
+    let mut warnings = Vec::new();
+    let mut items = Vec::new();
+    for (client, names) in pointing_at(from, env) {
+        items.extend(write_client(&Write { gw: &gw, port: to, client, mode: Mode::Connect, replace: true, env }, &names, &mut warnings).await);
+    }
+    let mut report = Report { mode: Mode::Connect, gateway: json!({ "port": to, "from": from }), items, warnings, next: Vec::new() };
+    note_restart(&mut report);
+    report.finish()
+}
+
+fn gateway_needle(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp/")
+}
+
+/// `claude mcp list` prints `name: url (HTTP) - status`, one server a line.
+fn claude_pointing(text: &str, from: u16) -> Vec<String> {
+    let needle = gateway_needle(from);
+    text.lines()
+        .filter(|line| line.contains(&needle))
+        .filter_map(|line| line.split_once(": ").map(|(name, _)| name.trim().to_string()))
+        .filter(|name| is_valid_name(name))
+        .collect()
+}
+
+/// A `[mcp_servers.<name>]` table whose `url` is the gateway's.
+fn codex_pointing(text: &str, from: u16) -> Vec<String> {
+    let needle = gateway_needle(from);
+    let mut table: Option<String> = None;
+    let mut names = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            table = line.strip_prefix("[mcp_servers.").and_then(|rest| rest.strip_suffix(']')).filter(|name| is_valid_name(name)).map(str::to_string);
+            continue;
+        }
+        let is_url = line.split_once('=').is_some_and(|(key, value)| key.trim() == "url" && value.contains(&needle));
+        if let Some(name) = table.as_ref().filter(|_| is_url) {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+    names
+}
+
+fn cursor_pointing(text: &str, from: u16) -> Vec<String> {
+    let needle = gateway_needle(from);
+    let Ok(root) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    root["mcpServers"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(name, entry)| is_valid_name(name) && entry["url"].as_str().is_some_and(|url| url.contains(&needle)))
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
 /// Manifest clients, after the other writes. Plan reads and does not write.
 pub async fn sync(
     gw: &Gateway,
@@ -522,6 +600,26 @@ mod tests {
         };
         note_restart(&mut report);
         report.next
+    }
+
+    // SPEC §host.port: a move rewrites the entries on the old port, and only those.
+    #[test]
+    fn a_move_finds_the_entries_on_the_old_port_and_no_other() {
+        let listed = "Checking MCP server health...\n\n\
+            memory: http://127.0.0.1:19998/mcp/memory (HTTP) - \u{2717} Failed to connect\n\
+            echo: http://127.0.0.1:19998/mcp/echo (HTTP) - \u{2713} Connected\n\
+            prod: http://127.0.0.1:19999/mcp/prod (HTTP) - \u{2713} Connected\n\
+            near: http://127.0.0.1:199980/mcp/near (HTTP) - \u{2717} Failed to connect\n\
+            other: npx some-server - \u{2713} Connected\n";
+        assert_eq!(claude_pointing(listed, 19998), ["memory", "echo"]);
+        let toml = "model = \"x\"\n\n[mcp_servers.memory]\ntype = \"http\"\nurl = \"http://127.0.0.1:19998/mcp/memory\"\n\
+            http_headers = { \"Authorization\" = \"Bearer t\" }\n\n[mcp_servers.prod]\nurl = \"http://127.0.0.1:19999/mcp/prod\"\n\n\
+            [profiles.fast]\nurl = \"http://127.0.0.1:19998/mcp/not-a-server\"\n";
+        assert_eq!(codex_pointing(toml, 19998), ["memory"]);
+        let cursor = r#"{"mcpServers":{"echo":{"type":"http","url":"http://127.0.0.1:19998/mcp/echo"},
+            "prod":{"url":"http://127.0.0.1:19999/mcp/prod"},"local":{"command":"node"}}}"#;
+        assert_eq!(cursor_pointing(cursor, 19998), ["echo"]);
+        assert_eq!(cursor_pointing("not json", 19998), Vec::<String>::new());
     }
 
     // SPEC §host.setup: when a command wrote a client's entry, `next` says to restart that client.

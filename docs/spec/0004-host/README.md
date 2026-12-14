@@ -16,4 +16,4 @@ old big `AppContext` with a giant `Services` object would be the same mistake re
 2. [Access, config and credentials](02-access.md) — the loopback boundary, the session, tokens, the config store, references, the vault
 3. [What the plugins share](03-shared.md) — groups, actions and runs, log storage, capability seats, the memory reading
 4. [The command line](04-command-line.md) — the commands, and configuring a machine from a manifest
-5. [Running it](05-running.md) — the desktop window, the daemon, production and the test instance
+5. [Running it](05-running.md) — the desktop window, the daemon, moving the port, production and the test instance

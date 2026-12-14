@@ -133,6 +133,7 @@ in §decisions.
 - [§host.setup — Configuring from the command line](spec/0004-host/04-command-line.md#hostsetup--configuring-from-the-command-line)
 - [§host.gui — The panel in its own window](spec/0004-host/05-running.md#hostgui--the-panel-in-its-own-window)
 - [§host.daemon — Daemon, pid file, logs, build stamp](spec/0004-host/05-running.md#hostdaemon--daemon-pid-file-logs-build-stamp)
+- [§host.port — Moving the gateway to another port](spec/0004-host/05-running.md#hostport--moving-the-gateway-to-another-port)
 - [§host.ops — Production, the test instance, deploys](spec/0004-host/05-running.md#hostops--production-the-test-instance-deploys)
 
 ### 0005 · [§mcp — The MCP plugin](spec/0005-mcp.md)

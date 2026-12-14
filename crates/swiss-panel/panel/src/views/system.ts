@@ -18,8 +18,9 @@ import { $, api, apiJson, refocusIfIdle, targetEl, toast } from "../util.js";
 import { fill, h } from "../h.js";
 import { currentView } from "../ui-state.js";
 import { desktopQuit } from "../desktop.js";
-import { tr } from "../i18n.js";
-import { btn, card, closeSheet, emptyNode, hint, paneBody, paneHead, row, section, sheet, showSheet, sw } from "../ui/index.js";
+import { servedError, tr } from "../i18n.js";
+import { btn, card, checkField, closeSheet, emptyNode, field, hint, paneBody, paneHead, row, section, sheet, showSheet, sw } from "../ui/index.js";
+import { followGateway, storageCarry } from "../port-follow.js";
 import { aboutSection, handleAboutClick, resetAbout, unwatchAbout, watchAbout } from "./system-about.js";
 import { applySkills, handleSkillsClick, resetSkills, skillsSection } from "./system-skills.js";
 import type { PageAction } from "../types/dom.js";
@@ -28,6 +29,9 @@ import type { ApiMachineSetting as MachineSetting, ApiSkillsResponse, MachineSet
 const machine: Record<MachineKey, MachineSetting | null> = { autostart: null, "user-path": null };
 const busy = new Set<MachineKey>();
 let generation = 0;
+/** GET /api/gateway/port (SPEC §host.port); null until read, or when the read failed. */
+interface GatewayPort { port: number; url: string; moving: number | null }
+let gateway: GatewayPort | null = null;
 
 export function startupRowNode(a: MachineSetting | null): HTMLElement | null {
   return a ? row({
@@ -43,6 +47,84 @@ export function pathRowNode(p: MachineSetting | null): HTMLElement | null {
     toggle: sw(p.enabled, tr("plugins.togglePath"), { data: { "userpath-toggle": true, "machine-toggle": "user-path" }, disabled: busy.has("user-path") }),
     data: { userpath: true }, title: p.dir || undefined,
   }) : null;
+}
+
+/** The gateway's port: its address, and the one button that moves it. */
+export function portRowNode(g: GatewayPort | null): HTMLElement | null {
+  return g ? row({
+    name: tr("system.gatewayPort"),
+    sub: g.moving != null ? tr("system.portMovingTo", { port: g.moving }) : g.url,
+    primary: btn(tr("system.portChange"), { id: "system-port", disabled: g.moving != null }),
+    data: { gatewayport: true },
+  }) : null;
+}
+
+function portSheetNode(g: GatewayPort): HTMLElement {
+  return sheet({
+    title: tr("system.portSheetTitle"),
+    label: tr("system.gatewayPort"),
+    sub: g.url,
+    body: [
+      field({
+        label: tr("system.portNew"),
+        control: h("input", { id: "port-new", type: "number", min: "1024", max: "65535", step: "1", value: String(g.port), autocomplete: "off" }),
+        hint: tr("system.portRange"),
+      }),
+      checkField({
+        label: tr("system.portClients"),
+        control: h("input", { type: "checkbox", id: "port-clients", checked: true }) as HTMLInputElement,
+        hint: tr("system.portClientsHint"),
+      }),
+      hint(tr("system.portRestarts")),
+    ],
+    foot: [
+      btn(tr("system.cancel"), { id: "port-cancel" }),
+      btn(tr("system.portMove"), { kind: "primary", id: "port-confirm" }),
+    ],
+  });
+}
+
+function openPortSheet(): void {
+  const g = gateway;
+  if (!g || g.moving != null) return;
+  // Per-open wiring, as the quit sheet: #sheet outlives this view.
+  showSheet(portSheetNode(g));
+  $("port-cancel").onclick = closeSheet;
+  $("port-confirm").onclick = () => { void requestMove(); };
+  const input = $<HTMLInputElement>("port-new");
+  input.onkeydown = (event: KeyboardEvent): void => {
+    if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void requestMove(); }
+  };
+  input.focus();
+  input.select();
+}
+
+async function requestMove(): Promise<void> {
+  const input = $<HTMLInputElement>("port-new");
+  const button = $<HTMLButtonElement>("port-confirm");
+  const to = Number(input.value.trim());
+  if (!Number.isInteger(to) || to < 1024 || to > 65535) { toast(tr("system.portRange"), true); input.focus(); return; }
+  if (gateway && to === gateway.port) { closeSheet(); return; }
+  if (button.disabled) return;
+  button.disabled = true; button.textContent = tr("system.portMoving");
+  const clients = $<HTMLInputElement>("port-clients").checked;
+  let refusal: string | null = null;
+  try {
+    const r = await api("/api/gateway/port", { method: "POST", body: JSON.stringify({ port: to, clients, carry: storageCarry() }) });
+    if (!r.ok) refusal = servedError(await r.json().catch((): unknown => ({})), tr("util.httpN", { n: r.status }));
+  } catch { refusal = tr("util.requestFailedGatewayRunning"); }
+  if (refusal !== null) {
+    toast(refusal, true);
+    button.disabled = false; button.textContent = tr("system.portMove");
+    return;
+  }
+  closeSheet();
+  // Replaces a refusal still showing from an earlier try, and stays with a reader who leaves.
+  toast(tr("system.portMovingTo", { port: to }));
+  if (currentView() === "system") {
+    fill($("pane"), emptyNode({ icon: "refresh-cw", title: tr("system.portMovingTo", { port: to }), hint: tr("system.portFollows") }));
+  }
+  followGateway(to, { onFailed: () => { if (currentView() === "system") void mount(); } });
 }
 
 async function readStatus<T>(path: string): Promise<T | null> {
@@ -86,7 +168,7 @@ async function toggleMachine(key: MachineKey): Promise<void> {
  *  for a page whose ONE act is the destructive one: there is no overflow to hide it in, and
  *  the sheet it opens is the confirmation. */
 function systemBodyNode(): HTMLElement {
-  const controls = [startupRowNode(machine.autostart), pathRowNode(machine["user-path"])].filter((node): node is HTMLElement => node !== null);
+  const controls = [portRowNode(gateway), startupRowNode(machine.autostart), pathRowNode(machine["user-path"])].filter((node): node is HTMLElement => node !== null);
   return paneBody({ wide: true },
     paneHead({ desc: tr("system.descOneLine") }),
     aboutSection(),
@@ -152,12 +234,12 @@ async function requestQuit(): Promise<void> {
 async function mount(): Promise<void> {
   const ticket = ++generation;
   busy.clear();
-  const [startup, path, checked] = await Promise.all([
+  const [startup, path, checked, port] = await Promise.all([
     readStatus<MachineSetting>("/api/autostart"), readStatus<MachineSetting>("/api/user-path"),
-    readStatus<ApiSkillsResponse>("/api/skills"),
+    readStatus<ApiSkillsResponse>("/api/skills"), readStatus<GatewayPort>("/api/gateway/port"),
   ]);
   if (ticket !== generation || currentView() !== "system") return;
-  machine.autostart = startup; machine["user-path"] = path; applySkills(checked);
+  machine.autostart = startup; machine["user-path"] = path; applySkills(checked); gateway = port;
   fill($("pane"), systemBodyNode());
   watchAbout();
   // One delegated claim on the pane (SPEC §panel.toolchain): the quit button is reached through the
@@ -167,6 +249,7 @@ async function mount(): Promise<void> {
     if (hit && handleAboutClick(hit)) return;
     if (hit && handleSkillsClick(hit)) return;
     if (hit?.closest("#system-quit")) openQuitSheet();
+    if (hit?.closest("#system-port")) openPortSheet();
     const key = targetEl(event)?.closest("[data-machine-toggle]")?.getAttribute("data-machine-toggle");
     if (key === "autostart" || key === "user-path") void toggleMachine(key);
   };
@@ -188,11 +271,13 @@ function sectionsDrawn(): Map<string, HTMLElement> {
   return out;
 }
 
-/** SPEC §panel.assistant Page hooks: the sections and the two machine switches; open marks a
- *  section. Quit, the switches and the skill buttons stay the human's. */
+/** SPEC §panel.assistant Page hooks: the sections, the gateway's port and the two machine
+ *  switches; open marks a section. Quit, the switches and the skill buttons stay the human's;
+ *  the port moves through swiss_port_set, which asks. */
 function agentContext(): Record<string, unknown> {
   return {
     sections: Array.from(sectionsDrawn().keys()),
+    port: gateway ? gateway.port : null,
     startup: machine.autostart ? machine.autostart.enabled : null,
     userPath: machine["user-path"] ? machine["user-path"].enabled : null,
   };
@@ -213,6 +298,7 @@ function unmount(): void {
   busy.clear();
   machine.autostart = null;
   machine["user-path"] = null;
+  gateway = null;
 }
 
 export { agentActions, agentContext, mount, mount as refresh, unmount, openQuitSheet, quitSheetNode, requestQuit, systemBodyNode };

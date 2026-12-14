@@ -66,6 +66,12 @@ pub struct AdminSession {
     tickets: Mutex<VecDeque<(String, u64)>>,
 }
 
+/// The session cookie's name on a port: one per port, because a browser sends every cookie of
+/// 127.0.0.1 to every port of it.
+pub fn cookie_name_for(port: u16) -> String {
+    format!("swiss_session_{port}")
+}
+
 /// What `session.json` holds after a daemon start: the signing key carried over (or made the
 /// first time), and a fresh CLI key. Pure, so the rotation rule is tested without a master key.
 pub fn next_state(existing: Option<&Value>) -> Value {
@@ -123,7 +129,7 @@ impl AdminSession {
     }
 
     pub fn cookie_name(&self) -> String {
-        format!("swiss_session_{}", self.port)
+        cookie_name_for(self.port)
     }
 
     /// A fresh single-use login token.
@@ -162,12 +168,23 @@ impl AdminSession {
         self.issue_cookie_at(now_ms())
     }
 
+    /// The same sign-in for the gateway this home is moving to (SPEC §host.port): the signing
+    /// key is the home's and survives the restart, so the gateway on `port` takes the cookie
+    /// as its own and the browser that asked for the move follows it signed in.
+    pub fn issue_cookie_for(&self, port: u16) -> String {
+        self.issue_cookie_for_at(port, now_ms())
+    }
+
     fn issue_cookie_at(&self, issued: u64) -> String {
+        self.issue_cookie_for_at(self.port, issued)
+    }
+
+    fn issue_cookie_for_at(&self, port: u16, issued: u64) -> String {
         let nonce = random_hex(16);
-        let mac = self.mac(issued, &nonce);
+        let mac = self.mac_for(port, issued, &nonce);
         format!(
             "{}=v1.{issued}.{nonce}.{mac}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}",
-            self.cookie_name(),
+            cookie_name_for(port),
             SESSION_TTL_MS / 1000
         )
     }
@@ -213,15 +230,15 @@ impl AdminSession {
         if issued > now.saturating_add(SKEW_MS) || now.saturating_sub(issued) >= SESSION_TTL_MS {
             return false;
         }
-        constant_time_eq(self.mac(issued, nonce).as_bytes(), mac.as_bytes())
+        constant_time_eq(self.mac_for(self.port, issued, nonce).as_bytes(), mac.as_bytes())
     }
 
     /// The cookie's signature: the port is inside it, so a cookie minted for one instance is
     /// never accepted by another that happens to share a signing key (a copied test home).
-    fn mac(&self, issued: u64, nonce: &str) -> String {
+    fn mac_for(&self, port: u16, issued: u64, nonce: &str) -> String {
         let mut mac =
             HmacSha256::new_from_slice(&self.signing).expect("HMAC takes a key of any length");
-        mac.update(format!("swiss-session|v1|{}|{issued}|{nonce}", self.port).as_bytes());
+        mac.update(format!("swiss-session|v1|{port}|{issued}|{nonce}").as_bytes());
         mac.finalize()
             .into_bytes()
             .iter()
@@ -330,6 +347,21 @@ mod tests {
             h.insert(*name, HeaderValue::from_str(value).unwrap());
         }
         cross_origin_reason(&method, &h)
+    }
+
+    #[test]
+    fn a_cookie_for_the_next_port_signs_in_there_and_nowhere_else() {
+        let state = next_state(None);
+        let here = AdminSession::from_state(&state, 19998).expect("a session");
+        let there = AdminSession::from_state(&state, 20431).expect("the same home on the new port");
+        let moved = here.issue_cookie_for(20431);
+        assert!(moved.starts_with("swiss_session_20431=v1."), "named for the new port");
+        assert!(there.cookie_ok(&with_cookie(&moved)), "the gateway on the new port takes it");
+        assert!(!here.cookie_ok(&with_cookie(&moved)), "the old port does not");
+        let renamed = moved.replacen("swiss_session_20431", "swiss_session_19998", 1);
+        assert!(!here.cookie_ok(&with_cookie(&renamed)), "the port is inside the signature");
+        let stranger = AdminSession::from_state(&next_state(None), 20431).expect("another home");
+        assert!(!stranger.cookie_ok(&with_cookie(&moved)), "another home's key does not take it");
     }
 
     #[test]

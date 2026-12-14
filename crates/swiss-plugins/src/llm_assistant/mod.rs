@@ -32,7 +32,7 @@ pub mod plans;
 pub mod secrets;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -846,6 +846,31 @@ fn object_body(bytes: &[u8], allowed: &[&str]) -> Result<Map<String, Value>, Str
     Ok(map)
 }
 
+/// Assistant sends under way in this process, one per toolbox alive (SPEC §host.port): a
+/// gateway moving to another port waits for none to be left, so the send that asked for the
+/// move answers before the gateway goes.
+static SENDS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn sends_under_way() -> usize {
+    SENDS.load(Ordering::SeqCst)
+}
+
+/// One count in [`SENDS`] for as long as the toolbox that holds it.
+struct SendCount;
+
+impl SendCount {
+    fn new() -> Self {
+        SENDS.fetch_add(1, Ordering::SeqCst);
+        SendCount
+    }
+}
+
+impl Drop for SendCount {
+    fn drop(&mut self) {
+        SENDS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 struct Arm {
     board: Arc<Board>,
     id: String,
@@ -871,6 +896,7 @@ pub struct AssistantTools {
     asker: Option<(String, String)>,
     /// The page in front as this send named it (the window's), recorded with the user turn.
     page: Option<Value>,
+    _send: SendCount,
 }
 
 impl AssistantTools {
@@ -888,6 +914,7 @@ impl AssistantTools {
             frames,
             asker: None,
             page: None,
+            _send: SendCount::new(),
         }
     }
 

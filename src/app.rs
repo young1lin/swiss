@@ -145,6 +145,11 @@ pub struct AppContext {
     /// `POST /api/update/apply`. Set once at boot to the real spawner. Unset in
     /// every test composition, so the route answers 503 and starts no process.
     pub update_apply: std::sync::OnceLock<Arc<dyn crate::update::UpdateSpawner>>,
+    /// `POST /api/gateway/port` (SPEC §host.port). Set once at boot to the real hand-off.
+    /// Unset in every test composition, so the route answers 503 and starts no process.
+    pub port_move: std::sync::OnceLock<Arc<dyn crate::port_move::HandOff>>,
+    /// The port a move this gateway accepted is going to; the follow route reads it.
+    pub port_moving: crate::port_move::Moving,
     /// The updater this process spawned, if it has not exited yet. Always
     /// present, including in tests, so a second apply can see the first.
     pub update_run: Arc<crate::update::InFlight>,
@@ -191,6 +196,8 @@ impl AppContext {
             user_path: std::sync::OnceLock::new(),
             update_check: std::sync::OnceLock::new(),
             update_apply: std::sync::OnceLock::new(),
+            port_move: std::sync::OnceLock::new(),
+            port_moving: crate::port_move::Moving::default(),
             update_run: Arc::new(crate::update::InFlight::new()),
             children: std::sync::OnceLock::new(),
             bus: std::sync::OnceLock::new(),

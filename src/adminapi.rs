@@ -758,6 +758,9 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
     }));
 
     // Local read: channel, whether Apply is allowed, and the last attempt.
+    // The gateway's own port (SPEC §host.port): a read, a move, and the follow sign-in.
+    r = crate::port_move::routes(r);
+
     r = r.route("/api/update/status", get(|State(ctx): State<Arc<AppContext>>| async move {
         admin_json(StatusCode::OK, update_status_body(&ctx))
     }));

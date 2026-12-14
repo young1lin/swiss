@@ -131,6 +131,7 @@ const assistant                         = {
   "assistant.tool.swiss_skills": "Skills",
   "assistant.tool.swiss_update_check": "Update check",
   "assistant.tool.swiss_skill_install": "Install a skill",
+  "assistant.tool.swiss_port_set": "Move the gateway's port",
   "assistant.tool.swiss_skills_refresh": "Refresh installed skills",
   "assistant.tool.swiss_autostart_set": "Start at sign-in",
   "assistant.tool.swiss_path_set": "swiss on PATH",

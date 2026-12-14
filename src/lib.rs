@@ -37,6 +37,7 @@ pub mod mcp_link;
 pub mod memory_cli;
 pub mod pidfile;
 pub mod port;
+pub mod port_move;
 pub mod process_cli;
 pub mod remote_cli;
 pub mod server;
