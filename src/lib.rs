@@ -39,6 +39,7 @@ pub mod pidfile;
 pub mod port;
 pub mod port_move;
 pub mod process_cli;
+pub mod progress_cli;
 pub mod remote_cli;
 pub mod server;
 pub mod session;

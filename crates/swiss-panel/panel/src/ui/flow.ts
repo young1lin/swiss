@@ -49,6 +49,8 @@ export interface FlowStep {
   /** Stable key: the open state and the delegated hooks address the step by it. */
   id: string;
   lead?: string | HTMLElement;
+  /** The step's number in its plan ("2", "2.1"), set before the title in mono. */
+  num?: string;
   title: HChild;
   mono?: boolean;
   summary?: string;
@@ -60,10 +62,16 @@ export interface FlowStep {
   status?: { text: string; tone: "bad" | "warn" };
   live?: boolean;
   tools?: HChild;
+  /** Nothing opens under the line: the lead keeps its glyph under the cursor and the line claims
+   *  no expanded state - a plan step with nothing more to say, or a line that leads to another view. */
+  leaf?: boolean;
+  passive?: boolean; // A leaf with no action: readable, outside the tab order.
   data?: AttrMap;
 }
 
 export interface FlowOpts {
+  /** Human task titles wrap in full; tool-call flows keep their compact single line. */
+  multiline?: boolean;
   open?: Set<string>;
   /** The opened body, owned by the view. */
   body?: (s: FlowStep) => HChild;
@@ -82,12 +90,14 @@ function stepNode(s: FlowStep, o: FlowOpts): HTMLElement {
   const open = !!o.open && o.open.has(s.id);
   const body = o.body && (open || o.eager) ? o.body(s) : null;
   const pulse = !!s.live && !(s.lead instanceof HTMLElement);
-  return h("div", { class: "fl-step" + (open ? " open" : "") + (s.live ? " live" : ""), data: Object.assign({ "fl-id": s.id }, s.data) },
+  const attrs = { type: s.passive ? undefined : "button" as const, class: "fl-sum", aria: s.leaf ? undefined : { expanded: String(open) } };
+  return h("div", { class: "fl-step" + (open ? " open" : "") + (s.live ? " live" : "") + (s.leaf ? " leaf" : ""), data: Object.assign({ "fl-id": s.id }, s.data) },
     h("div", { class: "fl-row" },
-      h("button", { type: "button", class: "fl-sum", aria: { expanded: String(open) } },
+      h(s.passive ? "div" : "button", attrs,
         leadNode(s.lead),
         h("span", { class: "fl-main" },
           h("span", { class: "fl-line" },
+            s.num ? h("span", { class: "fl-num" }, s.num) : null,
             h("span", { class: "fl-title" + (s.mono ? " mono" : "") }, s.title),
             s.summary ? h("span", { class: "fl-sep", aria: { hidden: "true" } }) : null,
             s.summary ? h("span", { class: "fl-summary" + (s.summaryMono ? " mono" : ""), title: s.summary }, s.summary) : null),
@@ -104,7 +114,7 @@ function stepNode(s: FlowStep, o: FlowOpts): HTMLElement {
 
 /** The steps, with the caller's prose nodes (flowProse) standing between them as given. */
 export function flow(items: Array<FlowStep | HTMLElement | null>, o: FlowOpts = {}): HTMLElement {
-  return h("div", { class: "fl" }, items.map((it) => (it == null ? null : it instanceof HTMLElement ? it : stepNode(it, o))));
+  return h("div", { class: "fl" + (o.multiline ? " multiline" : "") }, items.map((it) => (it == null ? null : it instanceof HTMLElement ? it : stepNode(it, o))));
 }
 
 /** A flow nested under one step's line, set in to that step's title: the steps another agent

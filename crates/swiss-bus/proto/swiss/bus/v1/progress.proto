@@ -1,0 +1,17 @@
+// PROGRESS.TASK (SPEC §bus.registry, SPEC §progress.panel). Module 21, sub 1.
+// A NOTICE with no key: a task was started, reported on, had its state set by
+// hand, or was deleted. The Progress page re-reads GET /api/progress, and an
+// open task page re-reads GET /api/progress/{id}.
+syntax = "proto3";
+
+package swiss.bus.v1;
+
+enum ProgressSub {
+  PROGRESS_SUB_UNSPECIFIED = 0;
+  PROGRESS_SUB_TASK = 1;
+}
+
+enum ProgressTaskId {
+  PROGRESS_TASK_ID_UNSPECIFIED = 0;
+  PROGRESS_TASK_CHANGED = 1;
+}

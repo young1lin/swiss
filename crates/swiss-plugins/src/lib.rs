@@ -52,6 +52,7 @@ pub mod memory_pool;
 pub mod memory_preview;
 pub mod memory_sync;
 pub mod process;
+pub mod progress;
 pub mod remote;
 pub mod terminal;
 pub mod terminal_api;

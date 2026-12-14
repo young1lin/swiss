@@ -282,6 +282,9 @@ pub async fn run_gateway() -> Result<(), String> {
     // the plugin instance that fills the slot share ONE seat.
     let lane_slot = swiss_plugins::lane::LaneSlot::new();
 
+    // The progress store's slot (SPEC §progress): the same one-slot pattern.
+    let progress_slot = swiss_plugins::progress::ProgressSlot::with_link_opener(Arc::new(crate::cli::try_open_in_browser));
+
     // The /api/process routes' state slot (SPEC §process.apps): the same one-slot
     // pattern a third time - the process plugin (registered with the built-ins, LAST,
     // so it starts FIRST) installs into it, and while it is off every route under
@@ -500,6 +503,12 @@ pub async fn run_gateway() -> Result<(), String> {
         lane_slot.clone(),
     )))
     .expect("the lane plugin registers");
+    // The progress plugin (SPEC §progress): what each agent's long task has done and is doing.
+    host.register(Arc::new(swiss_plugins::progress::ProgressPlugin::new(
+        services.clone(),
+        progress_slot.clone(),
+    )))
+    .expect("the progress plugin registers");
     // The remote plugin (SPEC §remote): the #remote targets page, the /api/remote routes,
     // the actions and the builtin remote MCP (R7) - and deliberately no capability
     // requirement, so the target table stays editable while tunnels is off. The
@@ -643,6 +652,8 @@ pub async fn run_gateway() -> Result<(), String> {
         .merge(swiss_plugins::terminal_api::mount(terminal_state))
         // Same guard and boundary: the /api/lane tree is owned by the lane plugin.
         .merge(swiss_plugins::lane::api::mount(lane_slot))
+        // Same guard and boundary: the /api/progress tree is owned by the progress plugin.
+        .merge(swiss_plugins::progress::api::mount(progress_slot))
         // Same guard and boundary: the /api/remote tree is owned by the remote plugin
         // (route_owner prefix /api/remote), so a disabled plugin answers the structured
         // 503 here too.

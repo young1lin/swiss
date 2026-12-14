@@ -29,13 +29,14 @@
  * source list beside it - so it renders exactly where a real page would. */
                                      
 import { h } from "./h.js";
-import { tk, tr } from "./i18n.js";
+import { tk, tr, trn } from "./i18n.js";
 import {
   actionBtn, btn, card, decodeStrings, dot, emptyNode, filterInput, groupNode, iconBtn, iconNode, inlineForm, jsonCodeNode, moreBtn,
   pageFoot, pager, pane, paneHead, pickPanel, pickerRow, portChip, resHead, row, section, seg, setActionBusy, sideRow, sw, tag, timeline, timelineMeta, valueBlock,
   flow, flowIO, flowToggle, formFold, speaker, transcript, transcriptText, resultTable, resultChart,
+  docHead, htmlPage, kvRow, markdownNode, reading, relTime, stepCallout, stepMark, stepMeter, stepTrack, stepWord, workspace, wsHead, wsScroll, wsSide,
 } from "./ui/index.js";
-                                                  
+                                                                       
 
                         
              
@@ -303,6 +304,161 @@ function runningPage()              {
     section({ cap: tr("gallery.running.cap") }, card(...rows))));
 }
 
+/* --- the Progress page (SPEC §progress.panel) ------------------------------------------------ */
+
+/** One made-up task: its project, the mark the side and the Overview show, its steps' states
+ *  (a quiet task's step reads quiet), what it last said, minutes since that report. */
+;                 
+             
+                  
+                
+                  
+                                      
+                     
+                
+              
+ 
+
+const PG_TASKS           = [
+  { id: "t-3", project: "atlas", title: tk("gallery.pg.t3"), mark: "blocked", state: "active", steps: ["done", "active", "todo"], said: tk("gallery.pg.held"), ago: 4 },
+  { id: "t-4", project: "orchard", title: tk("gallery.pg.t4"), mark: "quiet", state: "active", steps: ["done", "done", "quiet", "todo"], said: tk("gallery.pg.t4now"), ago: 47 },
+  { id: "t-6", project: "atlas", title: tk("gallery.pg.t6"), mark: "active", state: "active", steps: ["active", "todo"], said: tk("gallery.pg.t6now"), ago: 2 },
+  { id: "t-5", project: "nimbus", title: tk("gallery.pg.t5"), mark: "todo", state: "paused", steps: ["done", "todo"], ago: 180 },
+  { id: "t-2", project: "orchard", title: tk("gallery.pg.t2"), mark: "done", state: "done", steps: ["done", "done"], ago: 5 },
+];
+
+function pgMin(n        )         {
+  return trn(n, "ui.min.one", "ui.min.other", { n: String(n) });
+}
+
+/** The side: the Overview with its needs-you count, then a band per project, open work first. */
+function pgSide(selected        )              {
+  const bands = ["atlas", "orchard", "nimbus"].map((p) => {
+    const members = PG_TASKS.filter((t) => t.project === p);
+    return groupNode({ name: p, count: members.length, density: "side" }, ...members.map((t) => sideRow({
+      name: tr(t.title),
+      lead: stepMark(t.mark, null),
+      tail: String(t.steps.filter((s) => s === "done").length) + "/" + String(t.steps.length),
+      selected: t.id === selected,
+      data: { pgo: t.id },
+    }))).root;
+  });
+  return wsSide({ cap: tr("progress.side"), overlay: true, tools: [iconBtn("folder", tr("progress.showArchived"), { ghost: true })] },
+    sideRow({ name: tr("progress.overview"), lead: iconNode("gauge"), badge: tag("2", { tone: "warn" }), selected: selected === "", data: { pgo: "" } }),
+    ...bands);
+}
+
+/** One Overview line: it leads to its task, so where the task stands rides in the meta. */
+function pgLine(t        , now        )           {
+  const n = t.steps.length;
+  const at = t.steps.findIndex((s) => s !== "done");
+  const where = t.state === "done"
+    ? trn(n, "progress.stepsOne", "progress.stepsOther", { n: String(n) })
+    : tr("progress.stepOf", { i: String(at < 0 ? n : at + 1), n: String(n) });
+  const quiet = t.mark === "quiet" ? tr("progress.state.quiet", { d: pgMin(t.ago) }) : "";
+  return {
+    id: t.id,
+    lead: stepMark(t.mark, quiet || undefined),
+    title: tr(t.title),
+    summary: t.said ? tr(t.said) : "",
+    status: t.mark === "blocked" ? { text: stepWord("blocked"), tone: "warn" } : undefined,
+    meta: [
+      quiet ? tag(quiet) : null,
+      h("span", null, t.project + " · " + where),
+      stepMeter(t.steps.map((state) => ({ state })), { compact: true }),
+      relTime(now - t.ago * MIN, now),
+    ],
+    live: t.mark === "active",
+    leaf: true,
+  };
+}
+
+/** The Overview: what needs the reader first (held up, or quiet past the line), then what is
+ *  under way, paused, recently done. Counted steps, never a percentage. */
+function progressOverview(now        )              {
+  const part = (cap        , ids          , noteText         )              =>
+    section({ cap: tr(cap, { n: String(ids.length) }), note: noteText },
+      flow(PG_TASKS.filter((t) => ids.includes(t.id)).map((t) => pgLine(t, now))));
+  return h("div", { class: "shell" }, pane({ full: true }, workspace(pgSide(""),
+    wsHead({
+      title: tr("progress.overview"),
+      sub: [
+        trn(4, "progress.openOne", "progress.openOther", { n: "4" }),
+        trn(2, "progress.needsOne", "progress.needsOther", { n: "2" }),
+        trn(1, "progress.doneTodayOne", "progress.doneTodayOther", { n: "1" }),
+      ].join(" · "),
+    }),
+    wsScroll({ pad: true, overlay: true },
+      part(tk("progress.cap.needs"), ["t-3", "t-4"], tr("progress.cap.needsNote", { d: pgMin(30) })),
+      part(tk("progress.cap.under"), ["t-6"]),
+      part(tk("progress.cap.paused"), ["t-5"]),
+      part(tk("progress.cap.done"), ["t-2"])))));
+}
+
+/** One task: its head with the resume instruction, the track and the callout for what holds it
+ *  up, the plan numbered and open where the work is, the documents it keeps, the record. */
+function progressTask(now        )              {
+  const held = tr("gallery.pg.held");
+  const sub = (id        , state           , title        , summary = "")           => ({
+    id, lead: stepMark(state), num: id, title: tr(title), summary, leaf: true,
+    status: state === "blocked" ? { text: stepWord("blocked"), tone: "warn" } : undefined,
+  });
+  const plan = flow([
+    { id: "1", lead: stepMark("done"), num: "1", title: tr("gallery.pg.longStep") },
+    { id: "2", lead: stepMark("active"), num: "2", title: tr("gallery.pg.s2"), meta: tr("progress.step.started", { when: relTime(now - 160 * MIN, now) }), live: true },
+    { id: "3", lead: stepMark("todo"), num: "3", title: tr("gallery.pg.s3"), leaf: true },
+  ], {
+    multiline: true, open: new Set(["2"]),
+    body: (s) => s.id === "2"
+      ? [
+          flow([sub("2.1", "blocked", tk("gallery.pg.s21"), held), sub("2.2", "todo", tk("gallery.pg.s22"))], { multiline: true }),
+          kvRow(tr("progress.kv.next"), tr("gallery.pg.next"), { compact: true }),
+          kvRow(tr("progress.kv.caution"), tr("gallery.pg.caution"), { compact: true }),
+          markdownNode(tr("gallery.pg.fullPlan")),
+        ]
+      : [kvRow(tr("progress.kv.result"), tr("gallery.pg.s1res")), kvRow(tr("progress.kv.commits"), "a1b2c3d", { mono: true })],
+  });
+  const record                 = [
+    { id: "8", at: now - 4 * MIN, title: "codex", arg: "2.1 " + stepWord("blocked") + ": " + held },
+    { id: "7", at: now - 25 * MIN, title: "codex", arg: tr("progress.rep.now", { text: tr("gallery.pg.repNow") }) },
+    { id: "6", at: now - 70 * MIN, title: "codex", arg: "2 " + stepWord("active") },
+    { id: "5", at: now - 162 * MIN, title: "codex", arg: "1 " + stepWord("done") + ": " + tr("gallery.pg.s1res") },
+    { id: "1", at: now - 180 * MIN, title: "codex", arg: trn(3, "progress.rep.startOne", "progress.rep.startOther", { n: "3" }) },
+  ];
+  return h("div", { class: "shell" }, pane({ full: true }, workspace(pgSide("t-3"),
+    wsScroll({ pad: true, overlay: true }, reading(
+      docHead({
+        actionsAside: true,
+        tags: [stepMark("blocked", null), h("span", null, stepWord("blocked"))],
+        title: tr("gallery.pg.t3"),
+        lede: markdownNode(tr("gallery.pg.goal")),
+        meta: [h("code", null, "t-3"), "atlas", [tr("progress.branch"), " ", h("code", null, "feat/report-table")], "codex",
+          tr("progress.started", { when: relTime(now - 180 * MIN, now) })],
+        actions: [btn(tr("progress.copyResume"), { kind: "primary", icon: "copy" }), moreBtn(tr("progress.actions", { id: "t-3" }))],
+      }),
+      stepTrack([{ state: "done", title: tr("gallery.pg.s1") }, { state: "active", title: tr("gallery.pg.s2") }, { state: "todo", title: tr("gallery.pg.s3") }], [
+        tr("progress.stepOf", { i: "2", n: "3" }),
+        trn(1, "progress.fact.doneOne", "progress.fact.doneOther", { n: "1" }),
+        tr("progress.fact.elapsed", { d: trn(3, "ui.hr.one", "ui.hr.other", { n: "3" }) }),
+        tr("progress.fact.eta", { text: tr("gallery.pg.eta") }),
+        tr("progress.fact.reported", { when: relTime(now - 4 * MIN, now) }),
+      ], {
+        label: tr("progress.cap.plan"),
+        call: stepCallout("blocked", tr("progress.call.held", { why: held }),
+          [tr("progress.call.heldBy", { agent: "codex", step: "2.1" }), " · ", relTime(now - 4 * MIN, now), ". ", tr("progress.call.heldDo")]),
+      }),
+      section({}, htmlPage('<!doctype html><html><style>body{margin:0;padding:20px;font:16px/1.6 system-ui;color:#243428;background:#f1f5ef}html[data-theme=dark] body{color:#d8e9da;background:#223026}h2{margin:0 0 8px;font-size:22px}summary{cursor:pointer}</style><h2>' + tr("gallery.pg.repNow") + '</h2><p>' + tr("gallery.pg.next") + '</p><details><summary>' + tr("progress.cap.record", { n: "1" }) + '</summary><p>' + tr("gallery.pg.s1res") + '</p></details></html>', { title: tr("progress.doc.page") })),
+      section({ cap: tr("progress.cap.planN", {done: "1", n: "3"}) }, plan),
+      section({ cap: tr("progress.cap.docs", { n: "1" }) }, card(row({
+        lead: iconNode("file"),
+        name: h("code", null, "docs/report-table.md"),
+        sub: tr("gallery.pg.docTitle"),
+        meta: [tag(tr("progress.doc.design")), tag(tr("progress.doc.changed"), { tone: "warn" }), tr("progress.doc.kept", { sha: "9f86d08" }), relTime(now - 180 * MIN, now)],
+        primary: btn(tr("progress.doc.read"), { kind: "ghost" }),
+      }))),
+      section({ cap: tr("progress.cap.record", { n: "8" }) }, timeline(record, { now, dayHeads: true, showWho: false })))))));
+}
+
 export const SCENES          = [
   { id: "analysis", titleKey: tk("analysis.result"), uses: ["pane", "paneHead", "section", "resultTable", "resultChart"], build: () => h("div", { class: "shell" }, pane({ wide: true },
     paneHead({ title: tr("analysis.result"), desc: tr("analysis.scope") }),
@@ -325,4 +481,8 @@ export const SCENES          = [
     uses: ["pane", "paneHead", "section", "card", "row", "dot", "tag", "actionBtn", "btn", "iconBtn", "moreBtn", "groupNode", "portChip", "pickPanel", "pickerRow"] },
   { id: "running", titleKey: tk("gallery.scene.running"), build: runningPage,
     uses: ["pane", "paneHead", "section", "card", "row", "dot", "tag", "actionBtn", "setActionBusy", "moreBtn"] },
+  { id: "progress", titleKey: tk("gallery.scene.progress"), build: progressOverview,
+    uses: ["pane", "workspace", "wsSide", "wsHead", "wsScroll", "sideRow", "groupNode", "iconBtn", "iconNode", "tag", "stepMark", "stepMeter", "flow", "section"] },
+  { id: "progress-task", titleKey: tk("gallery.scene.progressTask"), build: progressTask,
+    uses: ["pane", "workspace", "wsSide", "wsScroll", "sideRow", "groupNode", "docHead", "btn", "moreBtn", "stepMark", "stepTrack", "stepCallout", "flow", "reading", "htmlPage", "markdownNode", "kvRow", "section", "card", "row", "iconNode", "tag", "timeline"] },
 ];

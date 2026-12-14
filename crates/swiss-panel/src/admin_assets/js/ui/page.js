@@ -109,6 +109,11 @@ export function section(o                                                   , ..
   return h("section", { class: "sec" }, head, note, ...body);
 }
 
+/** A document's reading measure; prose stays together while wide tables scroll inside it. */
+export function reading(...body          )              {
+  return h("div", { class: "reading" }, ...body);
+}
+
 /** A quiet line under a body: what just happened, what is loading. `busy` leads it with the
  *  spinner; `err` is a failure from the far side - contained, tinted, scrolled, never the
  *  loudest thing on the screen (ui.css .note.err). */

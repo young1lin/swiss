@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample · A decision to make</title>
+<style>
+/* Fictional sample: a proposal that needs the owner's decision. It leads with the
+   recommendation and the exact question, then the options, how they compare, and what the
+   comparison rests on. Judgments are labelled as judgments; only measured figures say so. */
+:root{color-scheme:light;--bg:#f2f3f5;--paper:#fff;--ink:#16202c;--muted:#5a6573;--faint:#8a94a1;--line:#e1e4e9;--accent:#1d4ed8;--accent-soft:#e7edfd;--ask:#8a4b00;--ask-soft:#fff1dc;--ok:#166534;--bad:#a32b2b;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e1116;--paper:#161a21;--ink:#e5e9f0;--muted:#a1abb8;--faint:#7a8594;--line:#2a303a;--accent:#8fb0ff;--accent-soft:#1c2a4d;--ask:#f5b65f;--ask-soft:#382912;--ok:#7bd88f;--bad:#ff9c9c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:1000px;margin:0 auto;padding:32px 28px 40px}
+h1,h2,h3,p{margin:0}
+code{font:.86em var(--mono);overflow-wrap:anywhere}
+.paper{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:34px 36px 30px}
+.small-caps{font-size:11.5px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+h1{margin-top:10px;font-size:clamp(25px,3.4vw,34px);line-height:1.2;letter-spacing:-.02em;max-width:28ch;text-wrap:balance}
+.memo{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:14px;font-size:13.5px;color:var(--muted)}
+.memo b{color:var(--ink);font-weight:600}
+
+.ask{margin-top:22px;padding:16px 18px;border-radius:12px;background:var(--ask-soft);display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.ask .small-caps{color:var(--ask);padding-top:3px}
+.ask p{font-size:15.5px}
+.ask small{grid-column:2;color:var(--muted);font-size:13.5px}
+
+section{margin-top:34px}
+h2{font-size:17px;letter-spacing:-.005em;margin-bottom:6px}
+.sub{color:var(--muted);font-size:14px;margin-bottom:14px;max-width:70ch}
+
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.opt{position:relative;display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid var(--line);border-radius:14px}
+.opt.pick{border:1.5px solid var(--accent);background:linear-gradient(180deg,var(--accent-soft),transparent 70%)}
+.ribbon{position:absolute;top:-11px;left:16px;font-size:11.5px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--accent);color:var(--paper)}
+.opt h3{font-size:16px}
+.opt h3 span{color:var(--faint);font-weight:600;margin-right:6px}
+.opt>p{color:var(--muted);font-size:14px}
+.pc{list-style:none;margin:0;padding:0;font-size:13.5px;display:flex;flex-direction:column;gap:5px}
+.pc li{display:grid;grid-template-columns:16px 1fr;gap:6px}
+.pc li::before{font-weight:700;text-align:center}
+.pc .gain::before{content:"+";color:var(--ok)}
+.pc .cost::before{content:"−";color:var(--bad)}
+.facts{margin-top:auto;padding-top:10px;border-top:1px dashed var(--line);display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}
+.facts dt{color:var(--faint)}.facts dd{margin:0}
+
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:560px}
+th,td{padding:10px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+tr:last-child td,tr:last-child th{border-bottom:0}
+thead th{font-size:12.5px;font-weight:600;color:var(--muted);background:color-mix(in srgb,var(--line) 35%,transparent)}
+thead th.pick{color:var(--accent)}
+tbody th{font-weight:600;width:28%}
+.dots{display:inline-flex;gap:3px;margin-right:8px;vertical-align:1px}
+.dots i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--faint)}
+.dots i.on{background:var(--ink);border-color:var(--ink)}
+.note{margin-top:8px;font-size:12.5px;color:var(--faint)}
+.m{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--ok);margin-left:6px}
+
+.diagram{border:1px solid var(--line);border-radius:12px;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:580px;height:auto;color:var(--ink)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column}
+.list li{padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.list li:first-child{border-top:0;padding-top:0}
+.list b{font-weight:600}
+.list span{display:block;color:var(--muted);font-size:13.5px}
+
+details{margin-top:30px;padding-top:14px;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;color:var(--muted);width:max-content;max-width:100%}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+details ul{margin:10px 0 0;padding-left:18px;font-size:14px;color:var(--muted)}
+details li{margin:4px 0}
+.foot{margin:16px 4px 0;font-size:12.5px;color:var(--faint)}
+@media (max-width:680px){main{padding:12px}.paper{padding:22px 18px 20px;border-radius:12px}.ask{grid-template-columns:1fr}.ask small{grid-column:1}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <article class="paper">
+    <p class="small-caps">Fictional sample · Decision needed</p>
+    <h1>Recommendation: send every write through one owner task.</h1>
+    <div class="memo"><span><b>Needs</b> your choice of approach</span><span><b>By</b> Thursday, before step 3 starts</span><span><b>Reversible</b> until then</span></div>
+
+    <div class="ask" role="note">
+      <span class="small-caps">The question</span>
+      <p>Go with A, or take B for its smaller change and accept the deadlock risk?</p>
+      <small>Without an answer I continue only with A's spike, which is behind a flag and easy to drop.</small>
+    </div>
+
+    <section aria-labelledby="h-why">
+      <h2 id="h-why">Why a decision now</h2>
+      <p class="sub">Two agents writing the same project at once lost an update in 10 of 400 stress runs. Each fix below stops that; they differ in what they cost and in what can go wrong next.</p>
+      <div class="options">
+        <article class="opt pick"><span class="ribbon">Recommended</span>
+          <h3><span>A</span>One owner task</h3>
+          <p>Every write goes into a queue that one task drains; it alone holds the database connection.</p>
+          <ul class="pc"><li class="gain">No lost update, by construction</li><li class="gain">One place for retries and logging</li><li class="cost">Writes wait behind each other</li><li class="cost">A queue to size and watch</li></ul>
+          <dl class="facts"><dt>Effort</dt><dd>About 3 days (my estimate)</dd><dt>Undo</dt><dd>Behind a flag until step 3</dd></dl>
+        </article>
+        <article class="opt">
+          <h3><span>B</span>Row locks</h3>
+          <p>Writes stay where they are; each takes a lock on the rows it changes.</p>
+          <ul class="pc"><li class="gain">Smallest change</li><li class="gain">No new moving part</li><li class="cost">Two tables locked in either order can deadlock</li><li class="cost">Every future write path must remember the lock</li></ul>
+          <dl class="facts"><dt>Effort</dt><dd>About 1 day (my estimate)</dd><dt>Undo</dt><dd>Easy</dd></dl>
+        </article>
+        <article class="opt">
+          <h3><span>C</span>Retry on conflict</h3>
+          <p>Each row carries a version; a write that finds a newer one retries.</p>
+          <ul class="pc"><li class="gain">No waiting when nothing collides</li><li class="cost">Retries can pile up under load</li><li class="cost">Needs a migration for the version column</li></ul>
+          <dl class="facts"><dt>Effort</dt><dd>About 2 days (my estimate)</dd><dt>Undo</dt><dd>Needs a down-migration</dd></dl>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-cmp">
+      <h2 id="h-cmp">How they compare</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">What matters</th><th scope="col" class="pick">A · Owner task</th><th scope="col">B · Row locks</th><th scope="col">C · Retry</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Stops lost updates</th><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>0 in 400 runs<span class="m">measured</span></td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>If every path locks</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Eventually, after retries</td></tr>
+            <tr><th scope="row">Write latency</th><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>p95 +4 ms on one machine<span class="m">measured</span></td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>Unchanged when uncontended</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Grows with collisions</td></tr>
+            <tr><th scope="row">New ways to fail</th><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>A stalled queue, which is visible</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></span>Deadlock, which is silent</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Retry storms</td></tr>
+            <tr><th scope="row">Easy to keep right later</th><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span>One entry point</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></span>A rule each author must know</td><td><span class="dots" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span>Version checks in each write</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Dots are my judgment from the spike and the code, more is better. Only rows marked “measured” come from a run.</p>
+    </section>
+
+    <section aria-labelledby="h-shape">
+      <h2 id="h-shape">What A looks like</h2>
+      <div class="diagram">
+        <svg viewBox="0 0 760 210" role="img" aria-label="Writers send to a queue, one owner task drains it into the database; reads go to the database directly">
+          <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+          <g font-size="13" fill="currentColor" text-anchor="middle">
+            <rect x="24" y="22" width="132" height="36" rx="8" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="90" y="45">Agent session</text>
+            <rect x="24" y="86" width="132" height="36" rx="8" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="90" y="109">Second agent</text>
+            <rect x="24" y="150" width="132" height="36" rx="8" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="90" y="173">Panel</text>
+            <rect x="250" y="80" width="130" height="48" rx="10" fill="#1d4ed8" fill-opacity=".12" stroke="#1d4ed8"/><text x="315" y="102">Write queue</text><text x="315" y="119" font-size="11" fill-opacity=".7">bounded, 256</text>
+            <rect x="440" y="80" width="130" height="48" rx="10" fill="#1d4ed8" fill-opacity=".12" stroke="#1d4ed8"/><text x="505" y="102">Owner task</text><text x="505" y="119" font-size="11" fill-opacity=".7">one connection</text>
+            <rect x="630" y="80" width="106" height="48" rx="10" fill="none" stroke="currentColor" stroke-opacity=".5"/><text x="683" y="109">SQLite</text>
+          </g>
+          <g stroke="currentColor" stroke-opacity=".65" stroke-width="1.5" fill="none" marker-end="url(#arr)">
+            <path d="M158 40C210 40 205 96 246 98"/><path d="M158 104H246"/><path d="M158 168C210 168 205 112 246 110"/>
+            <path d="M382 104H436"/><path d="M572 104H626"/>
+          </g>
+          <path d="M158 176C380 222 610 206 683 132" stroke="currentColor" stroke-opacity=".4" stroke-dasharray="5 5" fill="none" marker-end="url(#arr)"/>
+          <text x="440" y="184" font-size="11.5" fill="currentColor" fill-opacity=".65" text-anchor="middle">reads go straight to the database</text>
+          <text x="315" y="66" font-size="11.5" fill="currentColor" fill-opacity=".65" text-anchor="middle">full → caller gets “busy”, not a hang</text>
+        </svg>
+      </div>
+    </section>
+
+    <section class="two" aria-label="Evidence and risks">
+      <div>
+        <h2>What this rests on</h2>
+        <ul class="list">
+          <li><b>Stress test, current code</b><span>400 runs, 10 lost updates. Measured.</span></li>
+          <li><b>Spike of A</b><span>Same 400 runs, none lost; p95 write latency +4 ms. Measured on one machine only.</span></li>
+          <li><b>B and C</b><span>Not prototyped. Their rows above are from reading the write paths.</span></li>
+        </ul>
+      </div>
+      <div>
+        <h2>If we pick A</h2>
+        <ul class="list">
+          <li><b>The queue fills</b><span>Callers get a “busy” error at 256 pending writes instead of waiting forever.</span></li>
+          <li><b>The owner task crashes</b><span>It restarts; writes in flight fail loudly and are not retried silently.</span></li>
+          <li><b>Latency on slower disks</b><span>Unknown. Measured next on the CI runner before step 3.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <details>
+      <summary>What I read and ran</summary>
+      <ul>
+        <li>Every write path: <code>src/store/*.rs</code>, 14 call sites, listed in <code>notes/write-paths.md</code>.</li>
+        <li>Stress test: <code>cargo test --release stress_two_writers -- --ignored</code>, 400 iterations.</li>
+        <li>Spike branch <code>spike/owner-task</code>; the step reports its commit, which Swiss opens with its diff.</li>
+      </ul>
+    </details>
+  </article>
+  <p class="foot">Fictional sample. Put the decision and its deadline first; keep estimates attributed and judgments apart from measurements.</p>
+</main>
+</body>
+</html>

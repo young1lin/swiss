@@ -159,6 +159,7 @@ CDN:
 | `cronstrue` | 2.52.0 | Jobs: the spoken schedule, loaded on first use |
 | `shlex` | 3.0.0 | Data: splitting a Redis console line (§data.redis-console) |
 | `cytoscape` | 3.34.3 | Memory: the project graph and a note's neighbourhood (§memory.panel), loaded on first use |
+| `markdown-it-task-lists` | 2.1.1 | Read-only GFM task lists; 2.7 KB stock UMD bundle, ISC, no dependencies |
 | `markdown-it` | 15.0.2 | Every Markdown the panel draws (`ui/markdown.ts`): notes, hubs, briefs, previews |
 | `@mermaid-js/tiny` (mermaid's tiny build) | 12.1.0 | A ```` ```mermaid ```` fence in that Markdown, drawn as its diagram; loaded on first use |
 | `@bufbuild/protobuf` | 2.16.0 | The event-bus runtime (SPEC §bus.codegen). The import closure of `dist/esm` that the generated codecs and the bus client use, byte-identical, pinned by SHA-256 |

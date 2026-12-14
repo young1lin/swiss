@@ -182,6 +182,9 @@ On Windows or macOS, double-click the app or run swiss without arguments to open
                    wait for a free slot in the machine-wide lane for heavy work (builds,
                    test suites), then run the command here with the lane's caps; `lane`
                    alone shows the queue (swiss lane help)
+  progress start --plan PLAN.md | step <task> <step> <state> | report <task> | resume <task>
+                   a long task reported as it goes: its steps counted, what holds it up, what
+                   comes next; another agent picks it up with resume (swiss progress help)
   agent run [--agent NAME] [--cwd DIR] [--write DIR]... [--tools a,b]
             [--continue] [--yes operate] [--allow configure,exec]
                    one task with nobody at the panel. A builtin agent reads in this directory
@@ -1426,6 +1429,8 @@ pub async fn main(argv: Vec<String>) -> i32 {
         Some("process") => return crate::process_cli::main(argv[1..].to_vec()).await,
         // `lane run` hands everything after its own flags to the command it runs (SPEC §lane.cli).
         Some("lane") => return crate::lane_cli::main(argv[1..].to_vec()).await,
+        // Each subcommand reads its own flags and refuses one it does not (SPEC §progress.cli).
+        Some("progress") => return crate::progress_cli::main(argv[1..].to_vec()).await,
         // One read across every module; refuses a flag it does not know (SPEC §lane.brief).
         Some("brief") => return crate::brief_cli::main(argv[1..].to_vec()).await,
         // A task text is free-form; `agent run` parses its own flags strictly (SPEC §llm.cli).
@@ -1648,7 +1653,7 @@ mod tests {
             "\n".to_string()
         };
         assert_eq!(bench.run(&["install"], Some(&mut enter)), 0);
-        assert_eq!(asked.len(), 3, "one question per skill: {asked:?}");
+        assert_eq!(asked.len(), 4, "one question per skill: {asked:?}");
         assert!(asked.iter().all(|q| q.contains("[y/N]")), "{asked:?}");
         assert!(bench.nothing_was_written());
 

@@ -172,6 +172,8 @@ const assistant: Record<string, string> = {
   "assistant.tool.process_child_stop": "停止子进程",
   "assistant.tool.lane_list": "车道",
   "assistant.tool.lane_release": "释放车道",
+  "assistant.tool.progress_list": "进度",
+  "assistant.tool.progress_task": "进度任务",
   "assistant.tool.terminal_sessions": "终端会话",
   "assistant.tool.llm_status": "模型状态",
   "assistant.tool.llm_runs": "智能体运行",

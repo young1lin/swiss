@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>参考 · 验收结论与工程产物</title>
+<style>
+/* Fictional sample: a bounded verdict first, then each engineering artifact one click away.
+   Numbers are invented; on a real page every count comes from an actual run, and anything
+   unmeasured or out of scope stays visible as such. */
+:root{color-scheme:light;--page:#f3f4f5;--card:#fff;--ink:#1f2328;--muted:#656d76;--faint:#8c959f;--line:#e4e7eb;--soft:#f6f8fa;--green:#1a7f37;--green-soft:#dcf5e3;--wash:#eefaf1;--amber:#9a6700;--amber-soft:#fff3d1;--red:#cf222e;--blue:#0969da;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--page:#0f1216;--card:#161b22;--ink:#e6edf3;--muted:#9da7b3;--faint:#7d8590;--line:#2a313b;--soft:#1c2229;--green:#4ac26b;--green-soft:#173a24;--wash:#14261b;--amber:#d29922;--amber-soft:#3a2d0e;--red:#ff7b72;--blue:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:980px;margin:0 auto;padding:32px 28px 40px}
+h1,h2,h3,p{margin:0}
+code,.mono{font-family:var(--mono);font-size:.86em;overflow-wrap:anywhere}
+
+.review{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.top{padding:26px 28px 24px;background:linear-gradient(180deg,var(--wash),transparent 85%)}
+.eyebrow{font-size:12.5px;color:var(--faint)}
+h1{margin-top:10px;font-size:clamp(24px,3.4vw,32px);line-height:1.3;letter-spacing:-.01em}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 12px 3px 9px;border-radius:999px;background:var(--green-soft);color:var(--green);font-weight:650;font-size:13.5px}
+.badge svg{width:15px;height:15px}
+.verdict small{color:var(--muted);font-size:13px}
+.lede{margin-top:12px;max-width:62ch;color:var(--muted)}
+
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.metric{padding:16px 20px;border-left:1px solid var(--line)}
+.metric:first-child{border-left:0}
+.metric strong{display:block;font-size:28px;line-height:1.25;font-weight:650;letter-spacing:-.01em}
+.metric strong.good{color:var(--green)}
+.metric strong.warn{color:var(--amber)}
+.metric span{font-size:13px;color:var(--muted)}
+
+.scope{display:grid;grid-template-columns:max-content 1fr;gap:10px 16px;padding:18px 28px;border-bottom:1px solid var(--line);font-size:13.5px}
+.scope dt{color:var(--muted);padding-top:2px}
+.scope dd{margin:0;display:flex;flex-wrap:wrap;gap:6px}
+.pill{padding:1px 10px;border-radius:999px;border:1px solid var(--line);background:var(--soft)}
+.pill.out{border-style:dashed;background:none;color:var(--muted)}
+
+.artifacts{padding:6px 12px 10px}
+details{border-radius:12px}
+details+details{border-top:1px solid var(--line);border-radius:0}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:38px 1fr auto 16px;gap:2px 14px;align-items:center;padding:14px 16px;border-radius:12px}
+summary::-webkit-details-marker{display:none}
+summary:hover{background:var(--soft)}
+summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.ic{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.ic svg{width:19px;height:19px}
+summary h2{font-size:15.5px;font-weight:600}
+summary p{font-size:13.5px;color:var(--muted)}
+.meta{font-size:12.5px;font-weight:600;padding:1px 9px;border-radius:999px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.meta.good{background:var(--green-soft);color:var(--green)}
+.meta.warn{background:var(--amber-soft);color:var(--amber)}
+.chev{width:16px;height:16px;color:var(--faint);transition:transform .2s ease}
+details[open] .chev{transform:rotate(90deg)}
+.body{margin:0 16px 16px 68px;padding:16px 18px;border-radius:12px;background:var(--soft);font-size:14px}
+.body p+p,.body p+.diagram,.body .diagram+p,.body table+figure,.body ul+p,.body p+ul{margin-top:10px}
+.body ul{margin:0;padding-left:18px}
+.body li{margin:4px 0}
+
+.diagram{overflow-x:auto;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.diagram svg{display:block;width:100%;min-width:560px;height:auto;color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border-radius:10px;overflow:hidden}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+th{font-weight:500;color:var(--muted);font-size:12.5px}
+.ok{color:var(--green);font-weight:600;white-space:nowrap}
+figure{margin:0}
+figcaption{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.finding{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 0}
+.finding+.finding{border-top:1px solid var(--line)}
+.finding .meta{align-self:start;margin-top:2px}
+.finding small{grid-column:2;color:var(--muted);font-size:13px}
+.files{display:grid;grid-template-columns:1fr auto 84px;gap:6px 12px;align-items:center;font:12.5px var(--mono)}
+.bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%}
+.bar .add{background:var(--green)}.bar .del{background:var(--red)}
+.num{color:var(--muted);white-space:nowrap}
+.commits{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.commits div{display:flex;gap:10px;align-items:baseline}
+.commits code{color:var(--blue);flex:none}
+.sample{margin:16px 4px 0;font-size:12.5px;color:var(--faint)}
+
+@media (max-width:640px){main{padding:14px}.top{padding:20px 18px}.scope{grid-template-columns:1fr;padding:16px 18px;gap:4px}.scope dd{margin-bottom:8px}.artifacts{padding:4px 4px 8px}summary{grid-template-columns:34px 1fr 16px;padding:12px}.ic{width:34px;height:34px}summary .meta{grid-column:2;justify-self:start;grid-row:2}summary .chev{grid-row:1;grid-column:3}.body{margin:0 8px 12px;padding:14px}.metric{padding:12px 14px}.metric strong{font-size:24px}.files{grid-template-columns:1fr auto}.files .bar{display:none}}
+@media (prefers-reduced-motion:reduce){.chev{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <article class="review">
+    <div class="top">
+      <p class="eyebrow">概念参考 · 数字、场景与图形均为虚构示例</p>
+      <h1>WebSocket 自动重连</h1>
+      <div class="verdict">
+        <span class="badge"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>本轮验收通过</span>
+        <small>仅指下列 4 个场景 · 示例任务 #1042 · 11 月 28 日 16:40</small>
+      </div>
+      <p class="lede">断网后会话在有上限的退避中自动恢复，消息不重复，旧订阅不残留。弱网长时间运行和服务端回放不在本轮，结论不覆盖它们。</p>
+    </div>
+
+    <div class="metrics" aria-label="示例验收结果">
+      <div class="metric"><strong class="good">12/12</strong><span>本轮验收标准</span></div>
+      <div class="metric"><strong class="good">86/86</strong><span>已运行的自动化测试</span></div>
+      <div class="metric"><strong>0</strong><span>未解决的高风险项</span></div>
+      <div class="metric"><strong class="warn">2</strong><span>明确未覆盖的范围</span></div>
+    </div>
+
+    <dl class="scope">
+      <dt>本轮覆盖</dt><dd><span class="pill">断网与恢复</span><span class="pill">退避上限</span><span class="pill">退避中切换会话</span><span class="pill">连续抖动</span></dd>
+      <dt>不在本轮</dt><dd><span class="pill out">24 小时稳定性</span><span class="pill out">弱网丢包</span><span class="pill out">服务端回放</span></dd>
+    </dl>
+
+    <div class="artifacts">
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3" width="6" height="5" rx="1.2"/><rect x="11.5" y="12" width="6" height="5" rx="1.2"/><path d="M5.5 8v3.5a1 1 0 0 0 1 1h5"/></svg></span><div><h2>架构变更</h2><p>新增重连状态机，模块边界不变</p></div><span class="meta">1 个新模块</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <p>退避和清理集中在连接层，调用方只接收连接状态。断开时取消旧订阅，恢复后只建立一条新订阅。</p>
+          <div class="diagram">
+            <svg viewBox="0 0 720 178" role="img" aria-label="状态图：已连接、已断开、等待重试、连接中；失败回到等待重试，成功回到已连接">
+              <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker></defs>
+              <g font-size="14" text-anchor="middle" fill="currentColor">
+                <rect x="20" y="66" width="130" height="42" rx="10" fill="#1a7f37" fill-opacity=".14" stroke="#1a7f37"/><text x="85" y="92">已连接</text>
+                <rect x="200" y="66" width="130" height="42" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="265" y="92">已断开</text>
+                <rect x="380" y="66" width="130" height="42" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="445" y="92">等待重试</text>
+                <rect x="560" y="66" width="130" height="42" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35"/><text x="625" y="92">连接中</text>
+              </g>
+              <g stroke="currentColor" stroke-opacity=".6" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+                <path d="M152 87h44"/><path d="M332 87h44"/><path d="M512 87h44"/>
+                <path d="M625 64C625 22 445 22 445 62"/>
+                <path d="M625 110C625 160 85 160 85 112"/>
+              </g>
+              <g font-size="12" fill="currentColor" fill-opacity=".7" text-anchor="middle">
+                <text x="535" y="24">失败 · 退避 1→2→4… 秒，上限 30 秒</text>
+                <text x="355" y="170">成功 · 只保留一条订阅</text>
+              </g>
+            </svg>
+          </div>
+          <p>不在本轮改动：鉴权、服务端回放、跨设备同步协议。</p>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10h3.5l2-5 4 10 2-5H18"/></svg></span><div><h2>运行时证据</h2><p>断网、恢复、切换会话与连续抖动</p></div><span class="meta good">4 个场景通过</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <table>
+            <thead><tr><th>操作路径</th><th>应当观察到</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>打开会话 → 断开网络</td><td>显示离线，进入有上限的退避</td><td class="ok">✓ 通过</td></tr>
+              <tr><td>恢复网络 → 继续原会话</td><td>恢复连接，消息不重复</td><td class="ok">✓ 通过</td></tr>
+              <tr><td>退避中切换到另一会话</td><td>旧定时器和订阅被释放</td><td class="ok">✓ 通过</td></tr>
+              <tr><td>10 秒内断开恢复 5 次</td><td>始终只有一条有效连接</td><td class="ok">✓ 通过</td></tr>
+            </tbody>
+          </table>
+          <figure>
+            <div class="diagram"><svg viewBox="0 0 720 120" role="img" aria-label="示意：在线、断开、等待、恢复的时间线">
+              <path d="M30 60H690" stroke="currentColor" stroke-opacity=".2" stroke-width="2"/>
+              <path d="M30 60H230" stroke="#1a7f37" stroke-width="3"/><path d="M230 60H470" stroke="#9a6700" stroke-width="3" stroke-dasharray="6 5"/><path d="M470 60H690" stroke="#1a7f37" stroke-width="3"/>
+              <g fill="currentColor" font-size="12.5" text-anchor="middle"><circle cx="30" cy="60" r="5"/><text x="30" y="92">在线</text><circle cx="230" cy="60" r="5"/><text x="230" y="92">断网 16:31:04</text><circle cx="470" cy="60" r="5"/><text x="470" y="92">恢复 16:31:41</text><circle cx="690" cy="60" r="5"/><text x="690" y="92">继续会话</text></g>
+              <text x="350" y="40" fill="currentColor" fill-opacity=".65" font-size="12" text-anchor="middle">退避 1, 2, 4, 8, 16, 30 秒</text>
+            </svg></div>
+            <figcaption>示意图不是证据。真实页面附上本次截图或录像、时间、构建版本与操作路径；先自己打开看过，再写结论。截图可用 <code>swiss progress image</code> 挂到对应步骤下。</figcaption>
+          </figure>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 14a7 7 0 1 1 13 0"/><path d="m10 11 3-4"/></svg></span><div><h2>性能影响</h2><p>延迟与空闲内存的前后对照</p></div><span class="meta warn">未测</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <p>本轮没有测量性能，所以这里不下结论。测试全部通过不等于没有性能影响。</p>
+          <ul><li>计划：同一台机器、同一负载，各跑 10 次重连，对比恢复耗时的中位数和最大值。</li><li>计划：空闲 30 分钟前后各记录一次常驻内存。</li></ul>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5 16 5v5c0 3.6-2.6 6.3-6 7.5C6.6 16.3 4 13.6 4 10V5z"/><path d="m7.5 10 1.8 1.8L12.8 8"/></svg></span><div><h2>独立审查</h2><p>并发、资源释放与异常处理</p></div><span class="meta good">2 条已修复</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <div class="finding"><span class="meta good">已修复</span><span>退避定时器在组件卸载时没有清除</span><small>复验：卸载后等待 60 秒，没有新的连接尝试。</small></div>
+          <div class="finding"><span class="meta good">已修复</span><span>恢复时旧订阅的回调可能晚到一次</span><small>复验：连续抖动场景重跑 20 次，回调计数始终为 1。</small></div>
+          <p>审查范围是本轮 8 个文件，没有发现阻断项。审查不能替代上面的实际操作验证。</p>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3 18 16.5H2z"/><path d="M10 8.5v3.5M10 14.3v.2"/></svg></span><div><h2>未覆盖与风险</h2><p>这轮结论不包括的部分</p></div><span class="meta warn">2 项</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <ul><li><b>24 小时稳定性</b>：没有长时间运行，可能的泄漏尚未排除。下一步在测试机上挂机一夜并记录内存。</li><li><b>弱网丢包</b>：只测了完全断开，没测 30% 丢包。需要网络模拟工具，等你确认是否值得做。</li></ul>
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></svg></span><div><h2>源代码变更</h2><p>改了哪些文件，从哪里开始读</p></div><span class="meta">8 个文件 · +342 −56</span><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></summary>
+        <div class="body">
+          <div class="files">
+            <span>src/connection/reconnect.ts</span><span class="num">+186 −4</span><span class="bar" aria-hidden="true"><i class="add" style="width:96%"></i><i class="del" style="width:4%"></i></span>
+            <span>src/connection/socket.ts</span><span class="num">+41 −38</span><span class="bar" aria-hidden="true"><i class="add" style="width:52%"></i><i class="del" style="width:48%"></i></span>
+            <span>test/reconnect.spec.ts</span><span class="num">+97 −0</span><span class="bar" aria-hidden="true"><i class="add" style="width:100%"></i></span>
+            <span>其余 5 个文件</span><span class="num">+18 −14</span><span class="bar" aria-hidden="true"><i class="add" style="width:56%"></i><i class="del" style="width:44%"></i></span>
+          </div>
+          <div class="commits">
+            <div><code>3f9c2a1</code><span>feat(connection): bounded reconnect state machine</span></div>
+            <div><code>b7e04d6</code><span>fix(connection): clear the backoff timer on unmount</span></div>
+          </div>
+          <p>先读 <code>reconnect.ts</code> 的状态切换。步骤用 <code>--commit</code> 上报的提交，在 Swiss 里点哈希就能看到改动和它现在所在的分支。</p>
+        </div>
+      </details>
+    </div>
+  </article>
+  <p class="sample">这是一种可选的阅读方式，不是每个任务都要有的固定栏目。开发途中可以先放已复现的失败、当前假设和下一次检查，随真实证据更新结论。所有数字都要来自实际执行，没验收的范围要一直看得见。</p>
+</main>
+</body>
+</html>

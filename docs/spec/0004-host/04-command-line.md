@@ -156,7 +156,8 @@ path [on|off] | port [<port> [--no-clients]] | update | serve | remote … | run
   `canApply` is false when `refusal` is `update.devBuild`, `update.bundle`,
   `update.readOnly` or `update.otherExe`. The gateway process does not download or
   replace the binary.
-- **`skill list` / `skill install`** — the embedded `swiss`, `swiss-remote` and `swiss-memory`
+- **`skill list` / `skill install`** — the embedded `swiss`, `swiss-remote`, `swiss-memory`
+  and `swiss-progress` (§progress.cli)
   skills, and which of them land is the user's answer:
 
   ```text

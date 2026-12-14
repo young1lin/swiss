@@ -95,7 +95,7 @@ async fn shipped_skill_status_is_read_only_and_reports_both_roots() {
     let (status, body) = h.get("/api/skills").await;
     assert_eq!(status, StatusCode::OK);
     let skills = body["skills"].as_array().expect("skills array");
-    assert_eq!(skills.len(), 3);
+    assert_eq!(skills.len(), 4);
     for skill in skills {
         assert!(skill["description"].as_str().is_some_and(|d| !d.is_empty()), "{skill}");
         assert!(skill["loadsByItself"].is_boolean(), "{skill}");

@@ -128,6 +128,29 @@ pub fn lane_tools() -> Vec<ToolDecl> {
     ]
 }
 
+pub fn progress_tools() -> Vec<ToolDecl> {
+    vec![
+        read(
+            "progress_list",
+            "Progress",
+            "Every agent task under way, paused or finished: its steps done out of all, the step it is on, what holds it up, and when it last reported.",
+            "GET",
+            "/api/progress",
+            NONE,
+            NO,
+        ),
+        read(
+            "progress_task",
+            "Progress task",
+            "One task: its goal, every step with its result or blocker, the documents it keeps, and its newest reports.",
+            "GET",
+            "/api/progress/{id}",
+            &[("id", "string", "The task id, like t-12.")],
+            &["id"],
+        ),
+    ]
+}
+
 pub fn terminal_tools() -> Vec<ToolDecl> {
     vec![read(
         "terminal_sessions",

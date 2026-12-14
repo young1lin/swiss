@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>参考 · 长任务工作日志</title>
+<style>
+/* Fictional sample: a multi-day task told as a journal. What is happening now and what the
+   owner must decide come first; the log below can be filtered by kind, newest day first,
+   older days folded away. Every entry is invented. */
+:root{color-scheme:light;--bg:#faf9fc;--card:#fff;--ink:#1f1b2b;--muted:#625c72;--faint:#9690a3;--line:#e8e4ef;--soft:#f3f0f8;--accent:#6d28d9;--accent-soft:#efe8fd;--decide:#6d28d9;--find:#1d5fc4;--block:#b42318;--done:#16794a;--ask:#8a4b00;--ask-soft:#fff2dd;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--bg:#131119;--card:#1b1823;--ink:#ece8f5;--muted:#aaa3bb;--faint:#7f7891;--line:#2d2938;--soft:#221e2c;--accent:#b79bff;--accent-soft:#2b2245;--decide:#b79bff;--find:#7fb0ff;--block:#ff8e84;--done:#6fd5a0;--ask:#f4b462;--ask-soft:#352812}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:940px;margin:0 auto;padding:36px 28px 44px}
+h1,h2,h3,p{margin:0}
+code{font:.86em var(--mono);overflow-wrap:anywhere}
+.eyebrow{font-size:12.5px;color:var(--faint)}
+h1{margin-top:10px;font-size:clamp(23px,3.2vw,30px);line-height:1.35;letter-spacing:-.01em;text-wrap:balance}
+.lede{margin-top:10px;max-width:60ch;color:var(--muted)}
+
+.formats{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.fmt{display:inline-flex;align-items:center;gap:7px;padding:3px 12px 3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600}
+.fmt::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--done)}
+.fmt.wip{border-color:var(--accent);color:var(--accent)}
+.fmt.wip::before{background:none;border:2px solid currentColor;width:6px;height:6px}
+
+.now{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px;margin-top:24px}
+.now div{padding:16px 18px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.now h2{font-size:12.5px;font-weight:650;letter-spacing:.04em;color:var(--faint);margin-bottom:4px}
+.now p{font-size:14.5px}
+.now .ask{background:var(--ask-soft);border-color:transparent}
+.now .ask h2{color:var(--ask)}
+
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:30px 0 6px}
+.filters button{font:600 13px var(--sans);color:var(--muted);background:none;border:1px solid var(--line);padding:4px 12px;border-radius:999px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.filters button span{font-weight:500;color:var(--faint)}
+.filters button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.filters button[aria-pressed=true] span{color:inherit;opacity:.7}
+.filters button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.day{margin-top:22px}
+.day h3{font-size:14px;font-weight:650;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.day h3 small{font-weight:400;color:var(--faint);margin-left:8px}
+.log{list-style:none;margin:0;padding:0}
+.e{display:grid;grid-template-columns:52px 18px 1fr;gap:0 12px;padding-top:14px}
+.e time{font:500 12.5px var(--mono);color:var(--faint);padding-top:3px;text-align:right}
+.rail{position:relative;display:flex;justify-content:center}
+.rail::before{content:"";position:absolute;top:22px;bottom:-16px;width:1px;background:var(--line)}
+.log .e:not(:has(~ .e:not([hidden]))) .rail::before{display:none}
+.rail i{position:relative;margin-top:7px;width:11px;height:11px;border-radius:50%;background:var(--card);border:2px solid var(--k)}
+.e[data-kind=done] .rail i{background:var(--k)}
+.e[data-kind=block] .rail i{border-radius:2px;transform:rotate(45deg)}
+.e[data-kind=decide]{--k:var(--decide)}.e[data-kind=find]{--k:var(--find)}.e[data-kind=block]{--k:var(--block)}.e[data-kind=done]{--k:var(--done)}
+.kind{font-size:12px;font-weight:650;color:var(--k);margin-right:8px}
+.e h4{display:inline;font-size:15px;font-weight:600;margin:0}
+.e p{margin-top:3px;font-size:14px;color:var(--muted)}
+.ev{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ev span{font-size:12.5px;padding:1px 8px;border-radius:6px;background:var(--soft);color:var(--muted)}
+.ev .tag{background:var(--ask-soft);color:var(--ask);font-weight:600}
+.e[hidden],.day[hidden]{display:none}
+
+details{margin-top:26px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600;color:var(--muted);width:max-content;max-width:100%;border-radius:4px}
+details .day{margin-top:8px}
+details .day h3{display:none}
+.foot{margin-top:24px;font-size:12.5px;color:var(--faint)}
+@media (max-width:680px){main{padding:22px 14px 32px}.now{grid-template-columns:1fr}.e{grid-template-columns:14px 1fr;gap:0 10px}.e time{grid-column:2;grid-row:1;text-align:left;padding:0}.rail{grid-row:1/span 2}.e .body{grid-column:2}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">虚构示例 · 长任务工作日志 · 第 3 天，更新于 14:20</p>
+  <h1>导入器已支持 4 种格式中的 3 种，PDF 表格还在排查</h1>
+  <p class="lede">CSV、Excel、JSON 已完成并有测试。PDF 的难点是合并单元格，正在用 12 份样本比较两种抽取方式；扫描件要不要支持需要你决定。</p>
+  <div class="formats" aria-label="格式进度"><span class="fmt">CSV</span><span class="fmt">Excel</span><span class="fmt">JSON</span><span class="fmt wip">PDF · 进行中</span></div>
+
+  <div class="now">
+    <div><h2>正在做</h2><p>在 12 份 PDF 样本上比较坐标聚类和线框检测的抽取结果。</p></div>
+    <div><h2>接下来</h2><p>选定方式后补合并单元格的测试，再把 PDF 接入导入向导。</p></div>
+    <div class="ask"><h2>需要你决定</h2><p>样本里有 2 份扫描件。要支持 OCR 吗？不支持的话，导入时会明确拒绝并说明原因。</p></div>
+  </div>
+
+  <div class="filters" role="group" aria-label="按类型筛选">
+    <button type="button" data-filter="all" aria-pressed="true">全部 <span>10</span></button>
+    <button type="button" data-filter="decide" aria-pressed="false">决策 <span>3</span></button>
+    <button type="button" data-filter="find" aria-pressed="false">发现 <span>3</span></button>
+    <button type="button" data-filter="block" aria-pressed="false">阻塞 <span>1</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">完成 <span>3</span></button>
+  </div>
+
+  <section class="day" aria-label="第 3 天">
+    <h3>第 3 天 · 11 月 28 日<small>今天</small></h3>
+    <ol class="log">
+      <li class="e" data-kind="find"><time>14:10</time><span class="rail"><i></i></span><div class="body"><span class="kind">发现</span><h4>两种抽取方式各错在不同的样本上</h4><p>坐标聚类 12 份对 10 份，线框检测对 8 份；线框检测对的那 2 份恰好是聚类错的，都是有完整边框的表格。</p><div class="ev"><span><code>samples/pdf/compare.md</code></span></div></div></li>
+      <li class="e" data-kind="decide"><time>11:30</time><span class="rail"><i></i></span><div class="body"><span class="kind">决策</span><h4>PDF 先只读文本层，不做 OCR</h4><p>OCR 依赖重，准确率在这批样本上未知。先明确拒绝扫描件并说明原因，是否值得做由你决定。</p><div class="ev"><span class="tag">等你确认</span></div></div></li>
+      <li class="e" data-kind="done"><time>10:05</time><span class="rail"><i></i></span><div class="body"><span class="kind">完成</span><h4>JSON 导入</h4><p>嵌套对象按点号展开成列，数组保留为 JSON 文本。新增 42 个测试，全部通过。</p><div class="ev"><span>提交 <code>5d1e8a2</code></span><span>截图已挂到步骤 3.3</span></div></div></li>
+      <li class="e" data-kind="block"><time>09:20</time><span class="rail"><i></i></span><div class="body"><span class="kind">阻塞 · 已解除</span><h4>样本链接里有 2 份 PDF 打不开</h4><p>两个链接返回 404。从公开数据集补了 2 份同类文件替代，来源写在样本说明里；原文件找到后再换回。</p><div class="ev"><span><code>samples/README.md</code></span></div></div></li>
+    </ol>
+  </section>
+
+  <section class="day" aria-label="第 2 天">
+    <h3>第 2 天 · 11 月 27 日</h3>
+    <ol class="log">
+      <li class="e" data-kind="done"><time>17:40</time><span class="rail"><i></i></span><div class="body"><span class="kind">完成</span><h4>Excel 导入</h4><p>每个工作表各成一张表，公式读缓存值。用你给的 5 份文件逐一打开核对过列名和行数。</p><div class="ev"><span>提交 <code>a91f03c</code></span></div></div></li>
+      <li class="e" data-kind="find"><time>15:15</time><span class="rail"><i></i></span><div class="body"><span class="kind">发现</span><h4>Excel 日期是序列号，1900 年 3 月前差一天</h4><p>这是 Excel 自身的 1900 闰年问题。样本里没有这么早的日期，已写进已知限制，没有改代码。</p></div></li>
+      <li class="e" data-kind="decide"><time>10:00</time><span class="rail"><i></i></span><div class="body"><span class="kind">决策</span><h4>列类型只看前 1000 行推断</h4><p>全表扫描在 50 万行的样本上要 9 秒；只看前 1000 行，12 份样本没有推错。推错时用户可以手动改类型。</p></div></li>
+    </ol>
+  </section>
+
+  <details>
+    <summary>第 1 天 · 11 月 26 日（3 条）</summary>
+    <section class="day" aria-label="第 1 天">
+      <h3>第 1 天 · 11 月 26 日</h3>
+      <ol class="log">
+        <li class="e" data-kind="done"><time>16:30</time><span class="rail"><i></i></span><div class="body"><span class="kind">完成</span><h4>CSV 导入</h4><p>分隔符和引号自动识别，空行跳过。新增 31 个测试，全部通过。</p><div class="ev"><span>提交 <code>e07b6d4</code></span></div></div></li>
+        <li class="e" data-kind="find"><time>11:00</time><span class="rail"><i></i></span><div class="body"><span class="kind">发现</span><h4>样本里有 GBK 编码的文件</h4><p>用 BOM 和字节统计判断编码，3 份 GBK 样本都识别正确。其他编码还没有样本。</p></div></li>
+        <li class="e" data-kind="decide"><time>09:30</time><span class="rail"><i></i></span><div class="body"><span class="kind">决策</span><h4>按 CSV、Excel、JSON、PDF 的顺序做</h4><p>按样本里各格式出现的次数排序，先做最常用的。</p></div></li>
+      </ol>
+    </section>
+  </details>
+  <p class="foot">虚构示例。真实日志只记实际发生的事：决策写理由，发现写证据，阻塞写解除方式，完成写怎么验证的。</p>
+</main>
+<script>
+(() => {
+  const buttons = document.querySelectorAll('.filters button');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      const kind = button.dataset.filter;
+      for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+      for (const entry of document.querySelectorAll('.e')) entry.hidden = kind !== 'all' && entry.dataset.kind !== kind;
+      for (const day of document.querySelectorAll('main > .day')) day.hidden = !day.querySelector('.e:not([hidden])');
+    });
+  }
+})();
+</script>
+</body>
+</html>

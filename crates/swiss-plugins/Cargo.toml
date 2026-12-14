@@ -41,6 +41,10 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The Test's glob and grep tools; already built with its defaults for genai, so nothing new compiles.
 regex = "1"
+# The progress store (SPEC §progress.store): the same sqlx 0.9 over the bundled SQLite that
+# swiss-memory and swiss-host already build, and the sha2 they use, so nothing new compiles.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite"] }
+sha2 = { version = "0.11", default-features = false }
 
 [dev-dependencies]
 # test-utils pins the scratch SWISS_HOME and the deterministic master key for this crate's test

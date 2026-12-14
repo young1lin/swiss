@@ -15,6 +15,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e:progress": "node ../../../scripts/progress-e2e.mjs",
     "lint": "eslint .",
     "proto": "node proto.mjs",
     "proto:check": "node proto.mjs --check",

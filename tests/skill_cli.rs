@@ -51,6 +51,23 @@ fn listing(home: &Path) -> Value {
     serde_json::from_slice(&out.stdout).expect("one JSON document")
 }
 
+#[test]
+fn completion_regression_progress_skill_installs_and_refreshes_in_known_seats() {
+    let home = Home::new();
+    let installed = swiss(&home.0, &["install", "swiss-progress"]);
+    assert!(installed.status.success(), "{}", String::from_utf8_lossy(&installed.stderr));
+    for root in [".claude", ".agents"] {
+        let file = home.file(root, "swiss-progress");
+        let text = std::fs::read_to_string(&file).expect("installed skill");
+        assert!(text.contains("swiss progress resume"));
+        std::fs::write(&file, "older").expect("age copy");
+    }
+    assert!(swiss(&home.0, &["install", "--installed"]).status.success());
+    let skills = listing(&home.0);
+    let row = skills["skills"].as_array().unwrap().iter().find(|s| s["name"] == "swiss-progress").unwrap();
+    assert!(row["locations"].as_array().unwrap().iter().all(|l| l["state"] == "current"));
+}
+
 /// SPEC §host.cli: choose by name, an update refreshes what is there, and what the user kept
 /// beside a skill stays.
 #[test]

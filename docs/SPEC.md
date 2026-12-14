@@ -87,6 +87,7 @@ in §decisions.
 | 0018 | [§decisions](spec/0018-decisions.md) | — | ADR-001 … the decision log |
 | 0019 | [§bus](spec/0019-bus.md) | `swiss-bus` | The event bus: one WebSocket per page, protobuf frames, generated codecs |
 | 0020 | [§lane](spec/0020-lane.md) | — | The machine-wide queue for heavy commands, and `swiss brief` |
+| 0021 | [§progress](spec/0021-progress.md) | — | Agents' long tasks: the plan in steps, reports, the handoff, the Progress page |
 
 ## Anchor map
 
@@ -394,3 +395,16 @@ in §decisions.
 - [§lane.cli — `swiss lane`](spec/0020-lane.md#lanecli--swiss-lane)
 - [§lane.panel — The Lane page](spec/0020-lane.md#lanepanel--the-lane-page)
 - [§lane.brief — `swiss brief`](spec/0020-lane.md#lanebrief--swiss-brief)
+
+### 0021 · [§progress — Progress](spec/0021-progress.md)
+
+- [§progress.model — Tasks, steps, quiet](spec/0021-progress.md#progressmodel--tasks-steps-quiet)
+- [§progress.store — The database](spec/0021-progress.md#progressstore--the-database)
+- [§progress.report — One report](spec/0021-progress.md#progressreport--one-report)
+- [§progress.images — Step screenshots](spec/0021-progress.md#progressimages--step-screenshots)
+- [§progress.commits — Reported commits](spec/0021-progress.md#progresscommits--reported-commits)
+- [§progress.api — Routes](spec/0021-progress.md#progressapi--routes)
+- [§progress.plan — A plan in Markdown](spec/0021-progress.md#progressplan--a-plan-in-markdown)
+- [§progress.handoff — The handoff](spec/0021-progress.md#progresshandoff--the-handoff)
+- [§progress.cli — `swiss progress`](spec/0021-progress.md#progresscli--swiss-progress)
+- [§progress.panel — The Progress page](spec/0021-progress.md#progresspanel--the-progress-page)

@@ -38,10 +38,10 @@ import {
   emptyNode, factLine, failNote, field, filterInput, flow, flowHead, flowIO, flowNest, flowProse, flowToggle, form, formActions, formCap, formFold, graphView, groupNode, heldDot, hint, iconBtn, iconNode,
   initSelects, redacted, initSheet, inlineForm, jsonCodeNode, diffNode, kvRow, markdownNode, menuOpen, moreBtn, note, objTab, openFieldSheet,
   grip, pageFoot, pager, pair, pane, paneHead, pickFace, pickList, pickRow, popupMenu, refLink, relTime, resHead, resultChart, row, section,
-  scrollBox, seg, sheet, sheetOpen, showSheet, sideRow, spinner, split, sw, tag, timeline, timelineMeta, timelineToggle, toTop, floatDock,
-  speaker, textNode, tokenCodeNode, transcript, transcriptText, transcriptTurn, toolChip, valueBlock, proseText, codeSchemeFor, workspace, wsBar, wsHead, wsScroll, wsSide, wsSplit,
+  scrollArea, scrollBox, seg, sheet, sheetOpen, showSheet, sideRow, spinner, split, sw, tag, timeline, timelineMeta, timelineToggle, toTop, floatDock,
+  speaker, commitChips, commitWhere, openViewer, shotStrip, stepCallout, stepMark, stepMeter, stepTrack, stepWord, textNode, tokenCodeNode, transcript, transcriptText, transcriptTurn, toolChip, valueBlock, proseText, codeSchemeFor, workspace, wsBar, wsHead, wsScroll, wsSide, wsSplit,
 } from "./ui/index.js";
-import type { DotState, FlowStep, GraphEdge, GraphGroup, GraphKey, GraphNode, TimelineItem } from "./ui/index.js";
+import type { DotState, FlowStep, MeterStep, StepState, GraphEdge, GraphGroup, GraphKey, GraphNode, TimelineItem } from "./ui/index.js";
 
 type Lang = "en" | "zh-CN";
 /* code: the code colour scheme (SPEC §panel.code) - ?code= wins over the panel's own preference,
@@ -153,6 +153,23 @@ function entry(uses: string[], cap: string, note: string, rows: Array<[string, H
     rows.length ? card(rows.map(([label, v]) => kvRow(label, v))) : null, extra);
   node.dataset.ui = uses.join(" ");
   return node;
+}
+
+/** Every step state, in the order a plan moves through them. */
+const STEP_STATES: StepState[] = ["todo", "active", "quiet", "blocked", "skipped", "done"];
+const STEP_NAMES = [tk("gallery.d.stepRead"), tk("gallery.d.stepModel"), tk("gallery.d.stepStore"), tk("gallery.d.stepPage"), tk("gallery.d.stepWalk")];
+/** A made-up five-step plan in the given states. */
+/** A made-up capture for the screenshot samples: a page frame with a header bar and a few lines. */
+function sampleShot(band: string): string {
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='640' height='400'>" +
+    "<rect width='640' height='400' fill='#f4f5f8'/><rect width='640' height='44' fill='" + band + "'/>" +
+    "<rect x='32' y='84' width='300' height='18' rx='4' fill='#d6d9e0'/><rect x='32' y='120' width='520' height='12' rx='4' fill='#e3e5ea'/>" +
+    "<rect x='32' y='144' width='460' height='12' rx='4' fill='#e3e5ea'/><rect x='32' y='196' width='136' height='36' rx='8' fill='#2563eb'/></svg>";
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+
+function plan(states: StepState[]): MeterStep[] {
+  return states.map((state, i) => ({ state, title: tr(STEP_NAMES[i % STEP_NAMES.length] ?? "") }));
 }
 
 /** Every dot state, with its word. */
@@ -297,6 +314,12 @@ function sampleFlow(): HChild[] {
         detail: tr("gallery.d.flowVerdict"), live: true, meta: "2 min", tools: btn(tr("gallery.d.cancel"), { kind: "ghost" }) },
       { id: "s2", lead: dot("down", tr("gallery.dot.down")), title: tr("gallery.d.flowSync"), summary: tr("gallery.d.error"),
         detail: tr("gallery.d.flowFailure"), detailBad: true, meta: "1 h" },
+    ]),
+    // A plan: numbered steps, their marks the lead; a step with nothing more to say is a leaf.
+    flow([
+      { id: "p1", num: "1", lead: stepMark("done", null), title: tr("gallery.d.stepRead"), summary: tr("gallery.d.planReadSum"), meta: "18 min", leaf: true },
+      { id: "p2", num: "2", lead: stepMark("active", null), title: tr("gallery.d.stepModel"), summary: tr("gallery.d.planModelSum"), live: true, leaf: true },
+      { id: "p3", num: "3", lead: stepMark("todo", null), title: tr("gallery.d.stepStore"), leaf: true },
     ]),
   ];
 }
@@ -605,6 +628,43 @@ function catalogue(now: number): HTMLElement {
       [tr("gallery.st.fill"), seg([{ id: "daily", label: tr("jobs.modeDaily") }, { id: "weekly", label: tr("jobs.modeWeekly") },
         { id: "cron", label: tr("jobs.modeCron") }], "daily", { fill: true })],
     ]),
+    entry(["stepMark", "stepWord"], tk("gallery.c.stepMark"), tk("gallery.c.stepMarkNote"),
+      STEP_STATES.map((st): [string, HChild] => [stepWord(st), stepMark(st)])),
+    entry(["stepMeter"], tk("gallery.c.stepMeter"), tk("gallery.c.stepMeterNote"), [
+      [tr("gallery.st.stepUnder"), stepMeter(plan(["done", "done", "active", "todo", "todo"]))],
+      [tr("gallery.st.stepHeld"), stepMeter(plan(["done", "skipped", "blocked", "todo", "todo"]))],
+      [tr("gallery.st.stepAll"), stepMeter(plan(["done", "done", "skipped", "done", "done"]))],
+      [tr("gallery.st.stepRow"), stepMeter(plan(["done", "quiet", "todo", "todo", "todo"]), { compact: true })],
+      [tr("gallery.st.stepNone"), stepMeter([], { compact: true })],
+    ]),
+    entry(["stepCallout"], tk("gallery.c.stepCallout"), tk("gallery.c.stepCalloutNote"), [
+      [tr("gallery.st.stepCallHeld"), stepCallout("blocked", tr("gallery.d.callHeld"), tr("gallery.d.callHeldSub"))],
+      [tr("gallery.st.stepCallQuiet"), stepCallout("quiet", tr("gallery.d.callQuiet"), tr("gallery.d.callQuietSub"))],
+    ]),
+    entry(["stepTrack"], tk("gallery.c.stepTrack"), tk("gallery.c.stepTrackNote"), [
+      [tr("gallery.st.stepUnder"), stepTrack(plan(["done", "done", "active", "todo", "todo"]),
+        [tr("gallery.d.trackAt"), tr("gallery.d.trackDone"), tr("gallery.d.trackFor"), tr("gallery.d.trackSaid")], { interactive: true })],
+      [tr("gallery.st.stepHeld"), stepTrack(plan(["done", "skipped", "blocked", "todo", "todo"]),
+        [tr("gallery.d.trackAt"), tr("gallery.d.trackDone"), tr("gallery.d.trackFor")],
+        { call: stepCallout("blocked", tr("gallery.d.callHeld"), tr("gallery.d.callHeldSub")) })],
+    ]),
+    entry(["shotStrip", "shotThumb", "openViewer"], tk("gallery.c.shots"), tk("gallery.c.shotsNote"), [
+      [tr("gallery.st.shotStrip"), shotStrip(tr("gallery.d.shotCap"), [
+        { src: sampleShot("#c7d2fe"), alt: tr("gallery.d.shotLogin"), caption: tr("gallery.d.shotLogin") },
+        { src: sampleShot("#bbf7d0"), alt: tr("gallery.d.shotSaved"), caption: tr("gallery.d.shotSaved") },
+      ])],
+      [tr("gallery.st.viewer"), btn(tr("gallery.d.openViewer"), { icon: "expand", data: { demo: "viewer" } })],
+    ]),
+    entry(["commitChips", "commitWhere"], tk("gallery.c.commits"), tk("gallery.c.commitsNote"), [
+      [tr("gallery.st.commitChips"), commitChips(["a1b2c3d", "9e8d7c6"], { title: tr("gallery.d.commitOpen"), data: () => ({}) })],
+      [tr("gallery.st.commitWhere"), commitWhere(
+        stepCallout("quiet", tr("gallery.d.commitElsewhere"), tr("gallery.d.commitElsewhereSub")),
+        kvRow(tr("gallery.d.commitBranches"), "feat/report-table", { mono: true, compact: true }))],
+    ]),
+    entry(["scrollArea"], tk("gallery.c.scrollArea"), tk("gallery.c.scrollAreaNote"), [
+      [tr("gallery.st.scrollCapped"), scrollArea({ capped: true },
+        Array.from({ length: 24 }, (_, i) => h("p", null, tr("gallery.d.scrollLine", { n: String(i + 1) }))))],
+    ]),
     entry(["objTab"], tk("gallery.c.tabs"), tk("gallery.c.tabsNote"), [
       [tr("gallery.st.tabOpen"), objTab({ name: "orders", selected: true, icon: "table", data: {}, close: { label: tr("gallery.d.closeTab"), data: {} } })],
       [tr("gallery.st.tabHeld"), objTab({ name: "customers", selected: false, icon: "table", data: {}, mark: heldDot(tr("gallery.d.heldTwo")), close: { label: tr("gallery.d.closeTab"), data: {} } })],
@@ -759,6 +819,18 @@ let demoFloat: ReturnType<typeof floatDock> | null = null;
 
 /** A floating dock over the gallery: its button and its window, a short pane inside. A second
  *  click on the demo takes the first away. Remembered under the gallery's own key. */
+/** The viewer over the whole window: two screenshots, one arrow key apart. */
+function openDemoViewer(): void {
+  openViewer({
+    label: tr("gallery.c.shots"),
+    at: 0,
+    images: [
+      { src: sampleShot("#c7d2fe"), alt: tr("gallery.d.shotLogin"), title: tr("gallery.d.shotLogin"), sub: "1.2", caption: tr("gallery.d.shotNote") },
+      { src: sampleShot("#bbf7d0"), alt: tr("gallery.d.shotSaved"), title: tr("gallery.d.shotSaved"), sub: "2" },
+    ],
+  });
+}
+
 function openDemoFloat(): void {
   if (demoFloat) {
     demoFloat.dispose();
@@ -865,6 +937,7 @@ function onClick(e: MouseEvent): void {
     else if (demo.dataset.demo === "anchored") openDemoAnchored(demo);
     else if (demo.dataset.demo === "totop") scrollToEnd();
     else if (demo.dataset.demo === "float") openDemoFloat();
+    else if (demo.dataset.demo === "viewer") openDemoViewer();
     return;
   }
   const sum = t.closest(".tl-sum");

@@ -64,6 +64,8 @@ struct Brief {
     /// /health's build stamp; `None` when the gateway is not running.
     build: Option<Value>,
     lane: Got,
+    /// Long tasks agents report on (SPEC §progress).
+    progress: Got,
     mcps: Got,
     targets: Got,
     endpoints: Got,
@@ -117,6 +119,7 @@ async fn gather() -> Brief {
         port,
         build,
         lane: Got::Down,
+        progress: Got::Down,
         mcps: Got::Down,
         targets: Got::Down,
         endpoints: Got::Down,
@@ -129,8 +132,9 @@ async fn gather() -> Brief {
         return brief;
     }
     let read = |path: &'static str| fetch(&client, &base, path);
-    let (lane, mcps, targets, endpoints, process, tunnels) = tokio::join!(
+    let (lane, progress, mcps, targets, endpoints, process, tunnels) = tokio::join!(
         read("/api/lane"),
+        read("/api/progress"),
         read("/api/mcps"),
         read("/api/remote/targets"),
         read("/api/remote/endpoints"),
@@ -138,6 +142,7 @@ async fn gather() -> Brief {
         read("/api/tunnels"),
     );
     brief.lane = lane;
+    brief.progress = progress;
     brief.mcps = mcps;
     brief.targets = targets;
     brief.endpoints = endpoints;
@@ -235,6 +240,11 @@ fn render(b: &Brief) -> String {
             line(&format!("## Heavy work: the lane - {}", unavailable(other).unwrap_or_default()));
             line("-> `swiss lane run -- <cmd>` still works: it runs the command at once and says the lane was skipped.");
         }
+    }
+    line("");
+
+    for l in progress_lines(&b.progress) {
+        line(&l);
     }
     line("");
 
@@ -339,6 +349,31 @@ fn render(b: &Brief) -> String {
     out
 }
 
+/// Unfinished tasks (under way, held up, quiet, paused), so an agent that arrives here finds
+/// work another one left before it starts its own.
+fn progress_lines(got: &Got) -> Vec<String> {
+    let body = match got {
+        Got::Up(body) => body,
+        other => return vec![format!("## Long tasks - {}", unavailable(other).unwrap_or_default())],
+    };
+    let open: Vec<Value> = rows(body, "tasks")
+        .into_iter()
+        .filter(|t| matches!(t["state"].as_str(), Some("active" | "paused")))
+        .cloned()
+        .collect();
+    let mut out = vec![format!("## Long tasks ({} open)", open.len())];
+    if !open.is_empty() {
+        let shown = json!({ "now": body["now"], "quietMs": body["quietMs"], "tasks": open.iter().take(ROWS_MAX).collect::<Vec<_>>() });
+        out.extend(crate::progress_cli::list_lines(&shown));
+        if open.len() > ROWS_MAX {
+            out.push(format!("... and {} more", open.len() - ROWS_MAX));
+        }
+        out.push("-> `swiss progress resume <task>` takes one over: it prints where the work is and what to read.".into());
+    }
+    out.push("-> A task with several steps: `swiss progress start --plan PLAN.md`, then `swiss progress step <task> <step> done` as each one finishes.".into());
+    out
+}
+
 fn more(line: &mut impl FnMut(&str), total: usize) {
     if total > ROWS_MAX {
         line(&format!("... and {} more", total - ROWS_MAX));
@@ -378,6 +413,7 @@ fn to_json(b: &Brief) -> Value {
     if let Some(build) = &b.build {
         out.insert("build".into(), build.clone());
         out.insert("lane".into(), got_json(&b.lane));
+        out.insert("progress".into(), got_json(&b.progress));
         // The MCP rows trimmed to what an agent acts on.
         out.insert(
             "mcps".into(),
@@ -438,6 +474,11 @@ mod tests {
                 "running": [{ "id": 4, "by": "codex", "cmd": "cargo test", "startedAt": 990_000 }],
                 "waiting": [], "recent": [],
             })),
+            progress: Got::Up(json!({ "now": 1_000_000, "quietMs": 1_800_000, "tasks": [
+                { "id": "t-3", "project": { "name": "atlas" }, "state": "active", "title": "Index the notes", "agent": "codex",
+                  "done": 2, "total": 5, "reportedAt": 940_000, "current": { "id": "3", "title": "Ranker", "state": "active" } },
+                { "id": "t-1", "project": { "name": "atlas" }, "state": "done", "title": "Old work", "done": 2, "total": 2, "reportedAt": 1 },
+            ] })),
             mcps: Got::Up(json!({ "mcps": [
                 { "name": "memory", "state": "running", "description": "Project memory" },
                 { "name": "pg", "state": "stopped", "description": "" },
@@ -462,6 +503,11 @@ mod tests {
         assert!(text.starts_with("# swiss gateway on 127.0.0.1:19999 (v0.2.2 eb9e0208)\n"), "{text}");
         assert!(text.contains("## Heavy work: the lane\nlane: 1 slot; caps CARGO_BUILD_JOBS=2\nrunning  #4"), "{text}");
         assert!(text.contains("swiss lane run -- cargo test -j 2"), "{text}");
+        assert!(text.contains("## Long tasks (1 open)
+t-3    atlas        under way  2/5  Index the notes  (codex, 1 min ago)
+       at 3 Ranker
+"), "{text}");
+        assert!(!text.contains("Old work"), "a finished task is not offered");
         assert!(text.contains("- memory [running] Project memory\n- pg [stopped]\n"), "{text}");
         assert!(text.contains("http://127.0.0.1:19999/mcp/<name>"), "{text}");
         assert!(text.contains("- build (Build box) [online] root /srv/work"), "{text}");

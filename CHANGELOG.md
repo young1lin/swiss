@@ -8,6 +8,22 @@ All notable changes to swiss are recorded here. The format follows
 
 ### Added
 
+- Progress: an agent's long task in one place every agent and the owner read.
+  `swiss progress start --plan PLAN.md` turns the plan the agent wrote into counted steps,
+  `step` and `report` say what moved, and `resume` hands the task to the next agent with a
+  Markdown handoff. A task that stops reporting reads as quiet; a step change that names a
+  stale `rev` is refused (SPEC §progress).
+  The embedded `swiss-progress` skill guides reporting and resuming; portable handoffs include
+  the complete saved documents as well as the latest task context.
+  Plans keep their actual nesting depth, with descendant changes rolling up through every
+  ancestor; flat wire imports support the full 200-step task depth.
+- The Progress page: an Overview that puts held-up and quiet tasks first, a band per
+  project, and one task's track, plan, documents and record, with Copy resume instruction
+  and the handoff's preview and export. `swiss brief` lists the open tasks
+  (SPEC §progress.panel, §lane.brief).
+- The UI library's `stepMark`, `stepMeter`, `stepTrack` and `stepCallout`, numbered and
+  leaf flow steps, and `scrollArea`: an overlay scrollbar a workspace side or column opts
+  into (SPEC §panel.ui).
 - Plugins declare the tools an assistant can call. One registry collects them and
   `GET /api/tools` with `POST /api/tools/{name}/call` dispatches a call through a route,
   a run, or the plugin's handler (SPEC §host.tools).

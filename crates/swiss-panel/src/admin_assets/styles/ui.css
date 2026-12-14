@@ -289,6 +289,185 @@
     @keyframes pulse { 50% { opacity: .35; } }
     @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
 
+/* A step's state and a plan's progress (ui/progress.ts). The mark is a ring the size of a menu
+   row's glyph: the ring alone waits, a half fill inside it is under way, a filled disc is done
+   or held up. The meter is one segment a step; colour goes to the step under way (the accent),
+   to a held-up one (amber), and to a plan done end to end (green) - done steps stay grey, so the
+   eye lands where the work is now. */
+    .sm { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: var(--ic-m); height: var(--ic-m); padding: 2px; border-radius: 50%; border: var(--sm-ring) solid var(--text-3); background-clip: content-box; }
+    .sm[data-state="active"] { border-color: var(--accent); background-image: conic-gradient(var(--accent) 0 50%, transparent 0); }
+    .sm[data-state="quiet"] { background-image: conic-gradient(var(--text-3) 0 50%, transparent 0); }
+    .sm[data-state="done"] { padding: 0; border-color: var(--green); background: var(--green); --ic: var(--sm-glyph); --ic-ink: var(--bg); }
+    .sm[data-state="done"] .ic { stroke-width: 3; }
+    .sm[data-state="blocked"] { padding: 0; border-color: var(--amber); background: var(--amber); }
+    .sm[data-state="blocked"]::after { content: ""; width: 50%; height: 2px; border-radius: 1px; background: var(--bg); }
+    .sm[data-state="skipped"] { border-style: dashed; }
+    .meter { display: flex; align-items: stretch; gap: var(--meter-gap); width: 100%; height: var(--meter-h); }
+    .meter.compact { width: var(--meter-w-s); height: var(--meter-h-s); gap: 2px; }
+    .meter-seg { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--meter-track); }
+    .meter-seg[data-state="done"] { background: var(--meter-done); }
+    .meter-seg[data-state="active"] { background: var(--accent); }
+    .meter-seg[data-state="quiet"] { background: var(--meter-quiet); }
+    .meter-seg[data-state="blocked"] { background: var(--amber); }
+    .meter-seg[data-state="skipped"] { background: transparent; box-shadow: inset 0 0 0 1px var(--meter-track); }
+    .meter.finished .meter-seg { background: var(--green); }
+    .meter.empty { display: flex; height: var(--meter-h); min-height: 0; background: var(--meter-track); border-radius: 2px; opacity: .6; }
+    .meter.compact.empty { height: var(--meter-h-s); }
+    /* stepMeter({ interactive }): the segment under the pointer (or focus) widens and thickens,
+       its neighbours a little, all eased back when the pointer leaves; a card under it names the
+       step. The row keeps its resting height, so nothing below it moves. Each segment's hit area
+       reaches into the gaps and a few pixels above and below: a 6px bar is a hard target. */
+    .meter-wrap { position: relative; }
+    .meter.interactive { align-items: center; }
+    .meter.interactive .meter-seg {
+      position: relative; height: 100%; padding: 0; margin: 0; border: 0; font: inherit; color: inherit; cursor: pointer;
+      transition: height .18s cubic-bezier(.2, .8, .2, 1), flex-grow .24s cubic-bezier(.2, .8, .2, 1), filter .18s ease;
+    }
+    .meter.interactive .meter-seg::before { content: ""; position: absolute; inset: calc(var(--s2) * -1) calc(var(--meter-gap) / -2); }
+    .meter.interactive .meter-seg[data-hot] {
+      flex-grow: 2.6; height: calc(var(--meter-h) * 2.6); border-radius: var(--r-code); z-index: 1;
+      filter: saturate(1.2);
+    }
+    .meter.interactive .meter-seg[data-hot] + .meter-seg,
+    .meter.interactive .meter-seg:has(+ .meter-seg[data-hot]) { flex-grow: 1.5; height: calc(var(--meter-h) * 1.6); }
+    .meter.interactive .meter-seg[data-state="todo"][data-hot] { background: color-mix(in srgb, var(--text-3) 55%, var(--meter-track)); }
+    .meter.interactive .meter-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .meter-tip {
+      position: absolute; top: calc(100% + var(--s3)); left: 50%; z-index: 20;
+      width: max-content; max-width: min(26em, 100%); box-sizing: border-box;
+      padding: var(--s2) var(--s3); border-radius: var(--r-card); background: var(--card); box-shadow: var(--shadow-pop);
+      font-size: var(--f-label); line-height: 1.45; color: var(--text); text-align: left;
+      opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, calc(var(--s1) * -1));
+      transition: opacity .14s ease, transform .18s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .14s;
+    }
+    .meter-tip[data-open] { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+    /* The arrow points at the segment even when the card is held inside the row's edges. */
+    .meter-tip::before {
+      content: ""; position: absolute; top: calc(var(--s2) / -2); left: calc(50% + var(--tip-arrow, 0px)); width: var(--s2); height: var(--s2);
+      background: var(--card); transform: translateX(-50%) rotate(45deg); box-shadow: -1px -1px 0 0 var(--sep);
+    }
+    .meter-tip-head { display: flex; align-items: center; gap: var(--s2); }
+    .meter-tip-num { font-family: var(--mono); font-size: var(--f-caption); color: var(--text-3); }
+    .meter-tip-state { margin-left: auto; font-size: var(--f-caption); font-weight: var(--w-name); color: var(--text-2); }
+    .meter-tip-state[data-state="active"] { color: var(--accent); }
+    .meter-tip-state[data-state="done"] { color: var(--green); }
+    .meter-tip-state[data-state="blocked"] { color: var(--amber); }
+    .meter-tip-title { margin-top: var(--s1); font-size: var(--f-body); font-weight: var(--w-emph); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    .meter-tip-detail { margin-top: var(--s1); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    .meter-tip-facts { margin-top: var(--s2); font-size: var(--f-caption); color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .meter-tip-hint { margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--sep-soft); font-size: var(--f-caption); color: var(--text-3); }
+    @media (prefers-reduced-motion: reduce) {
+      .meter.interactive .meter-seg, .meter-tip { transition: none; }
+    }
+    /* A step the meter just opened: one soft pulse of the accent, then gone. */
+    [data-fl-id][data-flash] { animation: step-flash 1.4s ease-out; border-radius: var(--r-card); }
+    @keyframes step-flash {
+      0%, 30% { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+      100% { background: transparent; }
+    }
+    /* A step's screenshots: a strip of thumbnails, each a button that opens the large view. */
+    .shot-strip { display: grid; gap: var(--s2); }
+    .shot-cap { font-size: var(--f-caption); color: var(--text-3); }
+    .shot-row { display: flex; flex-wrap: wrap; gap: var(--s3); }
+    .shot {
+      display: flex; flex-direction: column; gap: var(--s1); width: 13em; padding: 0; border: 0; background: none;
+      font: inherit; color: inherit; text-align: left; cursor: zoom-in;
+    }
+    .shot-frame {
+      display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: var(--r-card);
+      background: var(--sep-soft); box-shadow: var(--shadow-card); transition: box-shadow .16s ease, transform .16s ease;
+    }
+    .shot-frame img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+    .shot:hover .shot-frame, .shot:focus-visible .shot-frame { transform: translateY(-1px); box-shadow: var(--shadow-pop); }
+    .shot:focus-visible { outline: none; }
+    .shot:focus-visible .shot-frame { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .shot-text { font-size: var(--f-label); color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+    /* openViewer (ui/viewer.ts): the image over the whole window, in the theme's own ground - one
+       bar on top, the stage filling the rest, Previous / Next on its edges, the details a side
+       panel. Above the sheets (40, 45) so it opens from one too; under the toast (50). */
+    .viewer { position: fixed; inset: 0; z-index: 46; container: viewer / inline-size; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text); outline: none; }
+    .viewer-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--s3) var(--s2) var(--s5); background: var(--card); border-bottom: 1px solid var(--sep-soft); }
+    .viewer-name { flex: 1 1 16em; min-width: 0; display: grid; gap: 2px; }
+    .viewer-title { font-size: var(--f-body); font-weight: var(--w-title); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+    .viewer-sub { display: flex; gap: var(--s2); min-width: 0; font-family: var(--mono); font-size: var(--f-caption); color: var(--text-2); white-space: nowrap; }
+    .viewer-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .viewer-count { flex: none; }
+    .viewer-where:not(:empty) + .viewer-count:not(:empty)::before { content: "· "; }
+    .viewer-tools { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s1); }
+    .viewer-dims, .viewer-pct { font-family: var(--mono); font-size: var(--f-caption); color: var(--text-2); }
+    .viewer-dims { margin-right: var(--s2); }
+    .viewer-pct { min-width: 5ch; text-align: center; }
+    .viewer-rule { align-self: stretch; width: 1px; margin: var(--s1) var(--s2); background: var(--sep); }
+    .viewer-main { display: flex; min-height: 0; }
+    .viewer-pane { position: relative; flex: 1 1 auto; min-width: 0; }
+    .viewer-stage {
+      position: absolute; inset: 0; overflow: hidden; outline: none; cursor: zoom-in; touch-action: none; user-select: none;
+      background: repeating-conic-gradient(var(--sep-soft) 0 25%, transparent 0 50%) 0 0 / var(--s4) var(--s4);
+    }
+    .viewer-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+    .viewer-stage[data-pan] { cursor: grab; }
+    .viewer-stage[data-pan][data-drag] { cursor: grabbing; }
+    .viewer-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; box-shadow: var(--shadow-card); }
+    .viewer-stage:not([data-ready]) img { visibility: hidden; }
+    .viewer-go.btn.icon { position: absolute; top: 50%; transform: translateY(-50%); width: var(--viewer-go); height: var(--viewer-go); border-radius: 50%; background: color-mix(in srgb, var(--card) 88%, transparent); box-shadow: var(--shadow-card); }
+    .viewer-go.btn.icon:hover { background: var(--card); }
+    .viewer-go .ic { width: var(--ic-m); height: var(--ic-m); }
+    .viewer-go[data-vgo="-1"] { left: var(--s4); }
+    .viewer-go[data-vgo="1"] { right: var(--s4); }
+    .viewer-info { flex: none; width: min(var(--viewer-info), 86vw); overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: var(--s3); padding: var(--s4) var(--s5); background: var(--card); border-left: 1px solid var(--sep-soft); }
+    .viewer-info[hidden] { display: none; }
+    /* A narrow window: the details under the image, not beside it, and the bar without the pixel size. */
+    @container viewer (max-width: 48rem) {
+      .viewer-main { flex-direction: column; }
+      .viewer-pane { min-height: 0; }
+      .viewer-info { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--sep-soft); }
+      .viewer-dims { display: none; }
+    }
+    .viewer-caption { margin: 0; font-size: var(--f-body); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .viewer-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+    /* A reported commit: a hash that opens what the commit changed. */
+    .commit-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+    .commit-chip {
+      display: inline-flex; align-items: center; gap: var(--s1); padding: 1px var(--s2); border: 0; border-radius: var(--r-btn);
+      font-family: var(--mono); font-size: var(--f-label); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); cursor: pointer;
+    }
+    .commit-chip:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+    .commit-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .commit-where { display: grid; gap: var(--s1); }
+    /* stepCallout: held up is a faint amber field with an amber edge, quiet the grey of a separator. */
+    .step-call { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3) var(--s3); border-radius: var(--r-card); background: color-mix(in srgb, var(--amber) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 22%, transparent); }
+    .step-call[data-state="quiet"] { background: var(--sep-soft); box-shadow: inset 0 0 0 1px var(--sep); }
+    /* The mark centred on the title's first line, at any interface size. */
+    .step-call > .sm { margin-top: calc((1lh - var(--ic-m)) / 2); }
+    .step-call-text { min-width: 0; }
+    .step-call-title { font-weight: var(--w-emph); overflow-wrap: anywhere; }
+    .step-call-sub { margin-top: calc(2px * var(--ui-scale)); font-size: var(--f-label); color: var(--text-2); }
+    .step-track { display: grid; gap: var(--s3); padding-block: var(--s4); margin-bottom: var(--s6); border-block: 1px solid var(--sep-soft); }
+    .step-track > .step-call { margin-top: var(--s1); }
+
+    /* scrollArea (ui/scroll.ts): the overlay bar. The browser's bar is hidden; the thumb floats over
+       the right edge, shows while the pointer is in or the region scrolls, widens over a faint
+       rail under the pointer. States are data attributes the script sets. */
+    .os { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .os-view { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; }
+    .os-view::-webkit-scrollbar { display: none; }
+    .os-rail {
+      position: absolute; z-index: 3; top: var(--s1); bottom: var(--s1); right: 2px; width: var(--os-rail-w);
+      border-radius: var(--r-pill); opacity: 0; transition: opacity .25s ease, background-color .15s ease;
+    }
+    .os:hover > .os-rail, .os[data-scrolling] > .os-rail, .os[data-dragging] > .os-rail { opacity: 1; transition-duration: .12s; }
+    .os-rail:hover, .os[data-dragging] > .os-rail { background: var(--os-rail); }
+    .os[data-fits] > .os-rail { display: none; }
+    .os[data-cap] { flex: none; }
+    .os[data-cap] > .os-view { flex: none; max-height: var(--os-cap-h); }
+    .os-thumb {
+      position: absolute; top: 0; right: var(--os-thumb-in); width: var(--os-thumb-w); border-radius: var(--r-pill);
+      background: var(--os-thumb); transition: width .15s ease, right .15s ease, background-color .15s ease; will-change: transform;
+    }
+    .os-rail:hover > .os-thumb, .os[data-dragging] .os-thumb { right: 2px; width: var(--os-thumb-w-on); background: var(--os-thumb-on); }
+    .os[data-dragging] { user-select: none; }
+    @media (prefers-reduced-motion: reduce) { .os-rail, .os-thumb { transition: none; } }
+
     /* --- the page body (SPEC §panel.ui; §panel.nav's templates) ------------------------------------ */
     /* The pane: the padded, scrolling frame under the bars (the shell's #pane; ui/page.ts pane()).
        The measure: every top-level block in it is capped, so one tool card reads as a card and
@@ -499,6 +678,8 @@
     .kv-k { flex: 0 0 32%; min-width: 0; font-size: var(--f-label); color: var(--text-2); }
     .kv-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .kv-v.mono { font-family: var(--mono); font-size: var(--f-label); }
+    .kv.compact { padding: var(--s1) 0; gap: var(--s4); }
+    .kv.compact > .kv-k { flex-basis: 5.5em; }
 
     /* --- the event list (ui/timeline.ts, SPEC §panel.ui) -----------------------------------
        No box and no row lines: rows sit on the page and the hover is the row. A day heading
@@ -565,11 +746,29 @@
     .fl-sum:hover .fl-glyph, .fl-step.open > .fl-row .fl-glyph { opacity: 0; }
     .fl-sum:hover .fl-chev, .fl-step.open > .fl-row .fl-chev { opacity: 1; }
     .fl-step.open > .fl-row .fl-chev { transform: rotate(90deg); }
+    /* A leaf opens nothing: its mark stays put under the cursor. */
+    .fl-step.leaf > .fl-row .fl-sum:hover .fl-glyph { opacity: 1; }
+    .fl-step.leaf > .fl-row .fl-sum:hover .fl-chev { opacity: 0; }
     @media (prefers-reduced-motion: reduce) { .fl-glyph, .fl-chev, .fl-summary { transition: none; } }
     .fl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s1); }
     .fl-line { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: var(--s5); }
     .fl-title { flex: none; max-width: 60%; font-size: var(--f-body); font-weight: var(--w-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fl-title.mono { font-family: var(--mono); font-size: var(--f-label); }
+    /* A human plan is read whole, including long titles; compact tool flows keep ellipses. */
+    .fl.multiline > .fl-step > .fl-row .fl-sum { align-items: flex-start; }
+    .fl.multiline > .fl-step > .fl-row .fl-line { align-items: baseline; }
+    .fl.multiline > .fl-step > .fl-row .fl-title { flex: 1; max-width: none; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+    .fl.multiline > .fl-step > .fl-row .fl-line:has(.fl-summary) > .fl-title { flex: 0 1 auto; max-width: 60%; }
+    .fl.multiline > .fl-step > .fl-row .fl-sep { display: none; }
+    .fl.multiline > .fl-step.open > .fl-row .fl-summary { visibility: hidden; }
+    .fl.multiline > .fl-step.open > .fl-row .fl-glyph { opacity: 1; }
+    .fl.multiline > .fl-step.open > .fl-row .fl-chev { opacity: 0; }
+    .fl.multiline > .fl-step.open > .fl-row .fl-sum:hover .fl-glyph { opacity: 0; }
+    .fl.multiline > .fl-step.open > .fl-row .fl-sum:hover .fl-chev { opacity: 1; }
+    .fl.multiline > .fl-step.leaf > .fl-row .fl-sum { cursor: default; }
+    .fl.multiline > .fl-step.leaf > .fl-row .fl-sum:hover { background: transparent; }
+    .fl.multiline > .fl-step > .fl-body { padding-left: calc(var(--fl-lead) + var(--s3)); }
+    .fl-num { flex: none; font-family: var(--mono); font-size: var(--f-label); color: var(--text-3); font-variant-numeric: tabular-nums; }
     .fl-sep { flex: none; width: 2px; height: 2px; border-radius: 50%; background: var(--text-3); }
     .fl-summary { flex: 1; min-width: 0; font-size: var(--f-label); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .12s ease; }
     .fl-summary.mono { font-family: var(--mono); font-size: var(--f-caption); }
@@ -708,6 +907,8 @@
     /* ui/page.ts section(): the caption's tools sit at the head's end; sections a full step apart. */
     .sec-tools { display: flex; align-items: center; gap: var(--s2); }
     .sec + .sec { margin-top: var(--s6); }
+    .reading { max-inline-size: var(--measure); min-inline-size: 0; }
+    .reading + .reading, .reading + .seg, .seg + .reading { margin-top: var(--s6); }
     /* Two cards in one section (a master switch over its list) are two surfaces: a grid step apart,
        never one card with a seam. */
     .sec > .group + .group { margin-top: var(--s3); }
@@ -897,7 +1098,11 @@
     .backdrop { position: fixed; inset: 0; background: rgba(12, 14, 20, .38); display: grid; place-items: start center; padding-top: 8vh; z-index: 40; }
     /* A sheet is a card, not a second canvas: on the canvas colour its fields had no edge but their
        hairline and the whole dialog read as a grey slab over a grey slab. */
-    .sheet { width: min(calc(560px * var(--ui-scale)), 92vw); background: var(--card); border-radius: calc(10px * var(--ui-scale)); box-shadow: var(--shadow-sheet); overflow: hidden; }
+    /* A column the viewport bounds: a head that wraps (a long title, a long sub) takes its room
+       from the scrolling body, never from the foot - the actions always stay on screen. */
+    .sheet { display: flex; flex-direction: column; max-height: var(--sheet-max-h); width: min(calc(560px * var(--ui-scale)), 92vw); background: var(--card); border-radius: calc(10px * var(--ui-scale)); box-shadow: var(--shadow-sheet); overflow: hidden; }
+    .sheet > :is(.sheet-head, .sheet-compose, .sheet-foot) { flex: none; }
+    .sheet > .sheet-body { flex: 0 1 auto; min-height: 0; }
     /* Entrances (SPEC §panel.design): the floating layers rise 4px in 120ms — the same tempo as the .12s
        hover transitions, stated once for opening rather than a new motion language. */
     @keyframes pop-in { from { opacity: 0; transform: translateY(calc(4px * var(--ui-scale))); } }
@@ -1255,6 +1460,8 @@
     .ws-bar-row { display: flex; align-items: center; gap: var(--s2) var(--s4); min-width: 0; }
     .ws-bar-row > :is(input.filter, textarea, select) { flex: 1 1 0; min-width: 0; }
     .ws-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+    /* Under an overlay bar (wsScroll/wsSide `overlay`) the scrollArea's view scrolls; the column inside it just grows. */
+    .os-view > .ws-scroll { overflow: visible; }
     .ws-scroll.pad { padding: var(--s5) var(--s6) var(--s8); }
     .ws-scroll.pad > * { max-width: var(--measure); }
     /* 1200px at 100%, in rem so it moves with the interface size (SPEC §panel.scale). */
@@ -1293,6 +1500,10 @@
     .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font-size: var(--f-label); color: var(--text-2); }
     .doc-sep { color: var(--text-3); }
     .doc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s1); }
+    .doc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
+    .doc-identity { display: grid; gap: var(--s2); min-width: 0; }
+    .doc-top > .doc-acts { flex: none; margin-top: 0; }
+    .doc-head:has(.doc-top) { margin-bottom: 0; border-bottom: 0; }
     /* Markdown (ui/markdown.ts): a note's text and an agent's brief. Headings step down from the
        document's title - a brief's "#" sits under the page's own heading, never over it. */
     .md { font-size: var(--f-body); line-height: 1.6; overflow-wrap: anywhere; }
@@ -1322,8 +1533,13 @@
     .md hr { margin: var(--s4) 0; border: 0; border-top: 1px solid var(--sep-soft); }
     .md a { color: var(--accent); text-underline-offset: 2px; }
     .md .md-table { overflow-x: auto; }
-    .md table { border-collapse: collapse; font-size: var(--f-label); }
-    .md th, .md td { padding: var(--s1) var(--s2); border: 1px solid var(--sep-soft); text-align: left; vertical-align: top; }
+    .md .contains-task-list { list-style: none; padding-left: var(--s5); }
+    .md .task-list-item-checkbox { width: auto; padding: 0; margin-left: calc(-1 * var(--s5)); margin-right: var(--s2); accent-color: var(--accent); vertical-align: baseline; }
+    .md .task-list-item-checkbox:disabled { opacity: 1; }
+    .md table { border-collapse: collapse; font-size: var(--f-label); width: 100%; }
+    /* Do not let anywhere wrapping squeeze a short label column into individual letters.
+       Wide evidence stays inside the table's own scroller, at every UI scale. */
+    .md th, .md td { min-width: var(--md-cell-min); overflow-wrap: break-word; padding: var(--s1) var(--s2); border: 1px solid var(--sep-soft); text-align: left; vertical-align: top; }
     .md th { font-weight: var(--w-name); background: var(--hover); }
     /* A mermaid diagram: mermaid's sandboxed iframe (width and height are its own). The frame's
        color-scheme matches its document's, so a dark panel shows through instead of a white canvas. */
@@ -1403,3 +1619,5 @@
 ::highlight(swiss-db-sql-jv-l) { color: var(--syn-lit); }
 ::highlight(swiss-db-sql-jv-w) { color: var(--syn-kw); }
 ::highlight(swiss-db-sql-jv-f) { color: var(--syn-fn); }
+/* Authored task documents own their internal presentation; only the carrier is styled here. */
+.html-page { display:block; width:100%; border:0; }

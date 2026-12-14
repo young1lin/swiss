@@ -189,6 +189,8 @@ const TOOL_LABELS                         = {
   process_child_stop: tk("assistant.tool.process_child_stop"),
   lane_list: tk("assistant.tool.lane_list"),
   lane_release: tk("assistant.tool.lane_release"),
+  progress_list: tk("assistant.tool.progress_list"),
+  progress_task: tk("assistant.tool.progress_task"),
   terminal_sessions: tk("assistant.tool.terminal_sessions"),
   llm_status: tk("assistant.tool.llm_status"),
   llm_runs: tk("assistant.tool.llm_runs"),
@@ -226,7 +228,7 @@ const WIRE_LABELS                         = {
   "Plugins": "wire.plugins", "Secrets": "wire.secrets", "System": "wire.system",
   "Memory": "wire.memory", "LLM": "wire.llm", "Providers": "wire.providers",
   "Embedding": "wire.embedding", "Agents": "wire.agents", "History": "wire.history",
-  "Lane": "wire.lane",
+  "Lane": "wire.lane", "Progress": "wire.progress",
 };
 
 /** Map a gateway-served label to its key; unknown text passes through unchanged. */
@@ -269,6 +271,13 @@ const SERVED_CODES                         = {
   "update.running": tk("served.updateRunning"),
   "update.cannotDetach": tk("served.updateCannotDetach"),
   "lane.unknown": tk("served.laneUnknown"),
+  "progress.unknown": tk("served.progressUnknown"),
+  "progress.moved": tk("served.progressMoved"),
+  "progress.invalid": tk("served.progressInvalid"),
+  "progress.linkChanged": tk("served.progressLinkChanged"),
+  "progress.linkUnavailable": tk("served.progressLinkUnavailable"),
+  "progress.linkNotLocal": tk("served.progressLinkNotLocal"),
+  "progress.off": tk("served.progressOff"),
   "assistant.freeze": tk("served.assistantFreeze"),
   "prompt.secret": tk("served.promptSecret"),
   refused: tk("served.refused"),

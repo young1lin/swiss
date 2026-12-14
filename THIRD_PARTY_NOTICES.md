@@ -11,7 +11,7 @@ to their respective owners.
 
 ## 1. Vendored into the panel (served by the binary)
 
-The admin panel is plain ES modules embedded in the executable. Six upstream projects are
+The admin panel is plain ES modules embedded in the executable. Upstream projects are
 vendored byte-identical under `crates/swiss-panel/src/admin_assets/js/vendor/`; each directory
 carries the upstream license text, which is embedded and shipped with the copies.
 
@@ -105,6 +105,13 @@ https://github.com/bufbuild/protobuf-es (package `packages/protobuf`).
 - Apache-2.0, Copyright 2021-2026 Buf Technologies, Inc. — every file in the closure except
   `wire/varint.js`.
 - BSD-3-Clause, Copyright 2008 Google Inc. — `wire/varint.js`.
+
+### markdown-it-task-lists 2.1.1 — ISC
+
+ISC, Copyright (c) 2016, Revin Guillen. Stock `dist/markdown-it-task-lists.min.js`
+from npm 2.1.1 (its banner still says 2.1.0); no bundled dependencies.
+License: `crates/swiss-panel/src/admin_assets/js/vendor/markdown-it-task-lists/LICENSE`.
+Source: https://github.com/revin/markdown-it-task-lists
 
 ## 2. Reproduced in source
 

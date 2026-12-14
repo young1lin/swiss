@@ -1,12 +1,12 @@
 /*
  * Copyright 2026 young1lin
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
- * 
+ *
  *     https://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,83 +31,130 @@ import { fileURLToPath } from "node:url";
  * a kid-carrying node with a serializing innerHTML getter. Attribute order in the output
  * (class, id, title, then the bag attrs in insertion order) is chosen so the historical
  * string assertions below keep reading the way they always did. */
-class NodeStub {}
-class FakeNode extends NodeStub {
-  tag: string;
-  className = "";
-  id = "";
-  title = "";
-  hidden = false;
-  disabled = false;
-  text = "";
-  onclick: unknown = null;
-  attrs: Record<string, string> = {};
-  href = "";
-  kids: unknown[] = [];
-  constructor(tag: string) { super(); this.tag = tag; }
-  setAttribute(k: string, v: string) { this.attrs[k] = v; }
-  get textContent(): string { return this.kids.length ? this.kids.map(textOf).join("") : this.text; }
-  set textContent(v: string) { this.kids = []; this.text = v; }
-  appendChild(n: unknown): unknown {
-    // A fragment splices; a finished node lands whole (the DOM contract fill() relies on).
-    const f = n as { kids?: unknown[] };
-    if (f && Array.isArray(f.kids) && (n as { tag: string }).tag === "#document-fragment") this.kids.push(...f.kids);
-    else this.kids.push(n);
-    return n;
-  }
-  get innerHTML(): string { return this.kids.map(markupOf).join(""); }
-  /* The tab strip's measuring half (SPEC §panel.nav) walks the DOM the browser offers: element
-   * children, classList, dataset, a scoped querySelector and box widths. The fake carries
-   * just enough of each for layoutTabs to run un-mocked. width models a tab's natural box
-   * width and offsetWidth folds in the CSS rule that matters ([hidden] is display:none, so
-   * a hidden element measures 0) - the default 0 keeps every unpinned test on fitTabs' own
-   * "everything fits at zero" rule, while the refit regression below can stage real boxes. */
-  get children(): unknown[] {
-    return this.kids.filter((k) => {
-      const t = (k as FakeNode).tag;
-      return typeof t === "string" && t !== "#text" && t !== "#document-fragment";
-    });
-  }
-  get dataset(): Record<string, string> {
-    const out: Record<string, string> = {};
-    for (const k of Object.keys(this.attrs)) {
-      if (k.startsWith("data-")) out[k.slice(5).replace(/-([a-z])/g, (_m, c) => String(c).toUpperCase())] = this.attrs[k];
+// Establish the same DOM before the static Data graph; dynamic entry into its cycle
+// deadlocks in the test module runner. The real Data leave guard remains under test.
+const { FakeNode, els, memoryStore, browserLocation, prevDocument, prevFetch } = vi.hoisted(() => {
+  class NodeStub {}
+  class FakeNode extends NodeStub {
+    tag: string;
+    className = "";
+    id = "";
+    title = "";
+    hidden = false;
+    disabled = false;
+    text = "";
+    onclick: unknown = null;
+    attrs: Record<string, string> = {};
+    href = "";
+    kids: unknown[] = [];
+    constructor(tag: string) { super(); this.tag = tag; }
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    get textContent(): string { return this.kids.length ? this.kids.map(textOf).join("") : this.text; }
+    set textContent(v: string) { this.kids = []; this.text = v; }
+    appendChild(n: unknown): unknown {
+      // A fragment splices; a finished node lands whole (the DOM contract fill() relies on).
+      const f = n as { kids?: unknown[] };
+      if (f && Array.isArray(f.kids) && (n as { tag: string }).tag === "#document-fragment") this.kids.push(...f.kids);
+      else this.kids.push(n);
+      return n;
     }
-    return out;
+    get innerHTML(): string { return this.kids.map(markupOf).join(""); }
+    /* The tab strip's measuring half (SPEC §panel.nav) walks the DOM the browser offers: element
+     * children, classList, dataset, a scoped querySelector and box widths. The fake carries
+     * just enough of each for layoutTabs to run un-mocked. width models a tab's natural box
+     * width and offsetWidth folds in the CSS rule that matters ([hidden] is display:none, so
+     * a hidden element measures 0) - the default 0 keeps every unpinned test on fitTabs' own
+     * "everything fits at zero" rule, while the refit regression below can stage real boxes. */
+    get children(): unknown[] {
+      return this.kids.filter((k) => {
+        const t = (k as FakeNode).tag;
+        return typeof t === "string" && t !== "#text" && t !== "#document-fragment";
+      });
+    }
+    get dataset(): Record<string, string> {
+      const out: Record<string, string> = {};
+      for (const k of Object.keys(this.attrs)) {
+        if (k.startsWith("data-")) out[k.slice(5).replace(/-([a-z])/g, (_m, c) => String(c).toUpperCase())] = this.attrs[k];
+      }
+      return out;
+    }
+    classList = { contains: (c: string) => (" " + this.className + " ").includes(" " + c + " ") };
+    querySelector(sel: string): unknown {
+      if (!sel.startsWith(".")) return null;
+      const want = sel.slice(1);
+      return this.children.find((k) => (k as FakeNode).classList.contains(want)) ?? null;
+    }
+    clientWidth = 0;
+    width = 0;
+    get offsetWidth(): number { return this.hidden ? 0 : this.width; }
   }
-  classList = { contains: (c: string) => (" " + this.className + " ").includes(" " + c + " ") };
-  querySelector(sel: string): unknown {
-    if (!sel.startsWith(".")) return null;
-    const want = sel.slice(1);
-    return this.children.find((k) => (k as FakeNode).classList.contains(want)) ?? null;
-  }
-  clientWidth = 0;
-  width = 0;
-  get offsetWidth(): number { return this.hidden ? 0 : this.width; }
-}
-const textOf = (n: unknown): string => {
-  const node = n as FakeNode;
-  if (node && typeof node.tag === "string") return node.textContent;
-  return String(n);
-};
-const markupOf = (n: unknown): string => {
-  const node = n as FakeNode;
-  if (!node || typeof node.tag !== "string" || node.tag === "#text") return textOf(node);
-  let attrStr = "";
-  if (node.className) attrStr += ' class="' + node.className + '"';
-  if (node.id) attrStr += ' id="' + node.id + '"';
-  if (node.title) attrStr += ' title="' + node.title + '"';
-  for (const k of Object.keys(node.attrs)) attrStr += " " + k + '="' + node.attrs[k] + '"';
-  if (node.disabled) attrStr += " disabled";
-  return "<" + node.tag + attrStr + ">" + node.kids.map(markupOf).join("") + "</" + node.tag + ">";
-};
-const fakeEl = (): FakeNode => new FakeNode("div");
+  const textOf = (n: unknown): string => {
+    const node = n as FakeNode;
+    if (node && typeof node.tag === "string") return node.textContent;
+    return String(n);
+  };
+  const markupOf = (n: unknown): string => {
+    const node = n as FakeNode;
+    if (!node || typeof node.tag !== "string" || node.tag === "#text") return textOf(node);
+    let attrStr = "";
+    if (node.className) attrStr += ' class="' + node.className + '"';
+    if (node.id) attrStr += ' id="' + node.id + '"';
+    if (node.title) attrStr += ' title="' + node.title + '"';
+    for (const k of Object.keys(node.attrs)) attrStr += " " + k + '="' + node.attrs[k] + '"';
+    if (node.disabled) attrStr += " disabled";
+    return "<" + node.tag + attrStr + ">" + node.kids.map(markupOf).join("") + "</" + node.tag + ">";
+  };
+  const fakeEl = (): FakeNode => new FakeNode("div");
 
-const els = new Map<string, FakeNode>();
-/* Map-backed so the last-page memory round-trips (SPEC §panel.nav): navigatePage writes the
- * store, the seat click reads it back. Every other consumer sees an empty store, exactly
- * what the old always-null stub gave them. */
-const memoryStore = new Map<string, string>();
+  const els = new Map<string, FakeNode>();
+  /* Map-backed so the last-page memory round-trips (SPEC §panel.nav): navigatePage writes the
+   * store, the seat click reads it back. Every other consumer sees an empty store, exactly
+   * what the old always-null stub gave them. */
+  const memoryStore = new Map<string, string>();
+  const browserLocation = { hash: "" };
+    const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const prevFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+    Object.assign(globalThis, {
+      // h.js classifies built children with instanceof Node; FakeNode genuinely extends it.
+      Node: NodeStub,
+      document: {
+        getElementById: (id: string) => {
+          let e = els.get(id);
+          if (!e) { e = fakeEl(); els.set(id, e); }
+          return e;
+        },
+        createElement: (t: string) => new FakeNode(t),
+        createElementNS: (_ns: string, t: string) => new FakeNode(t),
+        createDocumentFragment: () => new FakeNode("#document-fragment"),
+        createTextNode: (s: string) => { const n = new FakeNode("#text"); n.textContent = s; return n; },
+        // navigatePage toggles the resource sidebar's hidden flag on the way in.
+        querySelector: (sel: string) => (sel === ".sidebar" ? fakeEl() : null),
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        documentElement: fakeEl(),
+        body: fakeEl(),
+        head: fakeEl(),
+        visibilityState: "visible",
+        activeElement: null,
+      },
+      fetch: (path: unknown) => responder(String(path)),
+      // navigatePage calls history.replaceState after landing; node has no history global.
+      location: browserLocation,
+      history: { replaceState: (_state: unknown, _title: string, url: string) => { browserLocation.hash = url; } },
+      // Data's canLeave asks "discard uncommitted changes?" - the veto test answers no.
+      confirm: () => false,
+      localStorage: {
+        getItem: (k: string) => (memoryStore.has(k) ? memoryStore.get(k) as string : null),
+        setItem: (k: string, v: string) => { memoryStore.set(k, v); },
+        removeItem: (k: string) => { memoryStore.delete(k); },
+      },
+    });
+  return { FakeNode, els, memoryStore, browserLocation, prevDocument, prevFetch };
+});
+type FakeNode = InstanceType<typeof FakeNode>;
+import "../src/views/data.js";
+
 let responder: (path: string) => Promise<{ status: number; ok: boolean; json: () => Promise<unknown> }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let registry: any; // the whole page-registry surface, reached loosely: this suite pokes internals
@@ -147,47 +194,7 @@ const paint = async (view: string, body: unknown, status = 200) => {
   await registry.reloadPluginInventory();
 };
 
-const browserLocation = { hash: "" };
-
 beforeAll(async () => {
-  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const prevFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
-  Object.assign(globalThis, {
-    // h.js classifies built children with instanceof Node; FakeNode genuinely extends it.
-    Node: NodeStub,
-    document: {
-      getElementById: (id: string) => {
-        let e = els.get(id);
-        if (!e) { e = fakeEl(); els.set(id, e); }
-        return e;
-      },
-      createElement: (t: string) => new FakeNode(t),
-      createElementNS: (_ns: string, t: string) => new FakeNode(t),
-      createDocumentFragment: () => new FakeNode("#document-fragment"),
-      createTextNode: (s: string) => { const n = new FakeNode("#text"); n.textContent = s; return n; },
-      // navigatePage toggles the resource sidebar's hidden flag on the way in.
-      querySelector: (sel: string) => (sel === ".sidebar" ? fakeEl() : null),
-      querySelectorAll: () => [],
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      documentElement: fakeEl(),
-      body: fakeEl(),
-      head: fakeEl(),
-      visibilityState: "visible",
-      activeElement: null,
-    },
-    fetch: (path: unknown) => responder(String(path)),
-    // navigatePage calls history.replaceState after landing; node has no history global.
-    location: browserLocation,
-    history: { replaceState: (_state: unknown, _title: string, url: string) => { browserLocation.hash = url; } },
-    // Data's canLeave asks "discard uncommitted changes?" - the veto test answers no.
-    confirm: () => false,
-    localStorage: {
-      getItem: (k: string) => (memoryStore.has(k) ? memoryStore.get(k) as string : null),
-      setItem: (k: string, v: string) => { memoryStore.set(k, v); },
-      removeItem: (k: string) => { memoryStore.delete(k); },
-    },
-  });
   afterAll(() => {
     if (prevDocument) Object.defineProperty(globalThis, "document", prevDocument);
     else delete (globalThis as Record<string, unknown>).document;

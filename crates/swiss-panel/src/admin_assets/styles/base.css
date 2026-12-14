@@ -84,6 +84,7 @@
       /* Content measure. Nothing in the pane is ever full-bleed. */
       --measure: calc(920px * var(--ui-scale));
       --measure-wide: calc(1180px * var(--ui-scale));
+      --md-cell-min: calc(112px * var(--ui-scale)); /* Evidence tables keep short labels readable. */
       --chart-line-width: 2px;
 
       --r-card: calc(8px * var(--ui-scale));
@@ -92,6 +93,9 @@
       --r-code: calc(4px * var(--ui-scale)); /* code inside a line of text (ui/markdown.ts) */
       --sheet-wide: calc(1040px * var(--ui-scale)); /* a wide sheet: a file, a commit, a patch */
       --sheet-chat-h: 88dvh; /* a chat keeps its input inside the viewport as its transcript grows */
+      --sheet-max-h: 88dvh; /* under the backdrop's 8vh: a sheet's foot stays on screen however tall its head grows */
+      --viewer-info: calc(360px * var(--ui-scale)); /* openViewer's details panel */
+      --viewer-go: calc(44px * var(--ui-scale)); /* openViewer's Previous / Next on the image's edges */
       --r-pill: 980px;
 
       /* Component sizes (SPEC §panel.ui): the few a component needs that are not a step of the 4pt
@@ -101,6 +105,21 @@
       --dot: calc(6px * var(--ui-scale));           /* the status dot - and so the lead column of a list row */
       --row-h: calc(42px * var(--ui-scale));        /* a list row: two lines of text clear it (SPEC §panel.nav) */
       --f-doc: calc(18px * var(--ui-scale));        /* a record's title at the head of its detail (ui/workspace.ts docHead) */
+      /* A plan's progress (ui/progress.ts): the check inside a done step's disc, and the meter -
+         its segments' height and gap at the head of a task, and its size in a list row. The
+         track and a done segment are the text colour thinned, so both themes follow it. */
+      --sm-glyph: calc(10px * var(--ui-scale)); --sm-ring: calc(1.5px * var(--ui-scale));
+      --meter-h: calc(6px * var(--ui-scale));
+      --meter-gap: calc(3px * var(--ui-scale));
+      --meter-h-s: calc(4px * var(--ui-scale));
+      --meter-w-s: calc(56px * var(--ui-scale));
+      /* scrollArea's overlay bar (ui/scroll.ts): a 6px thumb inside a 12px rail, 8px under the pointer. */
+      --os-rail-w: calc(12px * var(--ui-scale)); --os-thumb-w: calc(6px * var(--ui-scale)); --os-thumb-w-on: calc(8px * var(--ui-scale));
+      --os-thumb-in: calc(3px * var(--ui-scale)); --os-cap-h: calc(240px * var(--ui-scale));
+      --meter-track: color-mix(in srgb, var(--text) 9%, transparent);
+      /* A plan meter reads in three colours: grey has not started, green is done, blue is under way. */
+      --meter-done: var(--green);
+      --meter-quiet: color-mix(in srgb, var(--accent) 45%, var(--meter-track));
       /* The flow (ui/flow.ts): a step's glyph column, and the height past which one side of a
          step's input or output scrolls instead of flooding the flow. */
       --fl-lead: calc(16px * var(--ui-scale));
@@ -201,6 +220,10 @@
          and a surface with its own ground (the terminal stage) re-points the two tokens. */
       --scroll-thumb: color-mix(in srgb, var(--text) 16%, transparent);
       --scroll-thumb-hover: color-mix(in srgb, var(--text) 32%, transparent);
+      /* The overlay bar floats over content, so its thumb is a little stronger than the gutter one. */
+      --os-thumb: color-mix(in srgb, var(--text) 26%, transparent);
+      --os-thumb-on: color-mix(in srgb, var(--text) 46%, transparent);
+      --os-rail: color-mix(in srgb, var(--text) 6%, transparent);
       /* The terminal (SPEC §panel.pages): the panel's own palette one step darker, and dark in BOTH
          themes - a terminal is a dark instrument, and a white one would fight every program's
          colours. Chrome only: the 16 ANSI colours are content and stay in terminal.ts. */
@@ -544,6 +567,8 @@
       color: var(--text-3); padding: var(--s2) var(--s3) var(--s1);
     }
     .side-list { flex: 1; overflow-y: auto; padding: 0 var(--s2) var(--s4); }
+    /* Under an overlay bar (wsSide `overlay`) the scrollArea's view scrolls; the list just grows. */
+    .os-view > .side-list { overflow: visible; }
     /* One line per row, like every Apple source list. The previous two-line row carried a truncated
        description, so all eleven rows ended in an ellipsis and the list read as a ragged wall — the
        description said less than the name it sat under. It is still one hover away (the row's title)

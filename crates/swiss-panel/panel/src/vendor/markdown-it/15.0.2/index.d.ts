@@ -48,6 +48,7 @@ export interface LinkifyItOptions {
 }
 
 export interface MarkdownIt {
+  use<T>(plugin: (md: MarkdownIt, options?: T) => void, options?: T): MarkdownIt;
   linkify: { set(options: LinkifyItOptions): unknown };
   renderer: { rules: Record<string, RendererRule | undefined> };
   utils: { escapeHtml(str: string): string };

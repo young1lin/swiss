@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import type { MemCommitDetail } from "./memory.js";
+
 /* Every /api/* response the panel reads, ambient globals on purpose (SPEC §panel.toolchain): each
    interface is copied field-for-field from the Rust struct that serializes it - the comment
    above a type names that producer. Optional fields below are absent-not-null on the wire
@@ -1430,4 +1432,175 @@ export interface ApiLaneResponse {
   running: ApiLaneEntry[];
   waiting: ApiLaneEntry[];
   recent: ApiLaneEntry[];
+}
+
+/* --- /api/progress (SPEC §progress.api) ------------------------------------------------------- */
+
+export type ApiProgressStepState = "todo" | "active" | "done" | "blocked" | "skipped";
+export type ApiProgressTaskState = "active" | "paused" | "done" | "archived";
+
+export interface ApiProgressEta {
+  text: string;
+  agent: string;
+  at: number;
+}
+
+export interface ApiProgressTask {
+  id: string;
+  project: { id: string; name: string };
+  title: string;
+  goal: string;
+  state: ApiProgressTaskState;
+  checkout: string;
+  branch: string;
+  agent: string;
+  next: string;
+  caution: string;
+  eta: ApiProgressEta | null;
+  createdAt: number;
+  updatedAt: number;
+  reportedAt: number;
+  endedAt: number | null;
+  rev: number;
+}
+
+export interface ApiProgressCurrent {
+  id: string;
+  title: string;
+  state: ApiProgressStepState;
+  now: string;
+  blocker: string;
+  parent: { id: string; title: string } | null;
+}
+
+/** A list row: the task without its goal, its top-level steps for the meter, and where it is. */
+export interface ApiProgressRow extends Omit<ApiProgressTask, "goal"> {
+  steps: Array<{ id: string; title: string; state: ApiProgressStepState }>;
+  done: number;
+  total: number;
+  current: ApiProgressCurrent | null;
+  docs: number;
+}
+
+export interface ApiProgressList {
+  now: number;
+  quietMs: number;
+  tasks: ApiProgressRow[];
+}
+
+export interface ApiProgressStep {
+  id: string;
+  parent: string | null;
+  ord: number;
+  title: string;
+  state: ApiProgressStepState;
+  now: string;
+  result: string;
+  blocker: string;
+  note: string;
+  commits: string[];
+  startedAt: number | null;
+  endedAt: number | null;
+  rev: number;
+}
+
+export interface ApiProgressDoc {
+  path: string;
+  role: "plan" | "design" | "reference" | "constraint" | "page";
+  title: string;
+  sha256: string;
+  bytes: number;
+  addedAt: number;
+  /** Whether the file in the checkout differs from the kept copy; null when it is not readable. */
+  changed: boolean | null;
+}
+
+export interface ApiProgressChange {
+  step: string;
+  title: string;
+  from: string;
+  to: string;
+  result?: string;
+  blocker?: string;
+}
+
+export interface ApiProgressReport {
+  seq: number;
+  at: number;
+  agent: string;
+  session: string;
+  kind: "start" | "report" | "step" | "resume" | "state" | "image" | "image-removed";
+  body: {
+    steps?: number;
+    changes?: ApiProgressChange[];
+    added?: Array<{ step: string; title: string }>;
+    now?: string;
+    next?: string;
+    caution?: string;
+    blocker?: string;
+    eta?: string;
+    docs?: string[];
+    fromAgent?: string;
+    location?: { checkout?: string; branch?: string };
+    taskState?: { from: string; to: string };
+    image?: { step: string; name: string; caption: string };
+    imageRemoved?: { step: string; name: string; caption: string };
+  };
+}
+
+/** A screenshot an agent kept for a step (SPEC §progress.images); served at
+ *  /api/progress/{task}/images/{name}. */
+export interface ApiProgressImage {
+  name: string;
+  step: string;
+  mime: string;
+  bytes: number;
+  caption: string;
+  /** The path the agent named. */
+  source: string;
+  agent: string;
+  addedAt: number;
+  /** Where Swiss keeps its copy on this machine. */
+  path: string;
+}
+
+export interface ApiProgressDetail {
+  now: number;
+  quietMs: number;
+  task: ApiProgressTask;
+  summary: ApiProgressRow;
+  steps: ApiProgressStep[];
+  docs: ApiProgressDoc[];
+  /** Absent from a gateway older than screenshots. */
+  images?: ApiProgressImage[];
+  reports: ApiProgressReport[];
+  reportsTotal: number;
+}
+
+/** GET /api/progress/{task}/commits/{rev} (SPEC §progress.commits). `here`: the task's
+ *  checkout has it; `elsewhere`: another checkout of the project does; `saved`: no checkout
+ *  has it now and the copy kept when it was reported answers; `missing`: neither. */
+export interface ApiProgressCommit {
+  rev: string;
+  state: "here" | "elsewhere" | "saved" | "missing";
+  /** The checkout git answered in (here and elsewhere). */
+  checkout?: string;
+  commit: MemCommitDetail | null;
+  placement?: {
+    head: string;
+    inHead: boolean;
+    branches: Array<{ name: string; worktree: string | null }>;
+    branchesTotal: number;
+  };
+  savedAt?: number;
+  /** Commits that now carry the saved copy's subject: a rebase or squash merge of it. */
+  similar?: Array<{ hash: string; short: string; dateMs: number; subject: string; checkout: string }>;
+  searched: Array<{ path: string; present: boolean }>;
+}
+
+export interface ApiProgressDocBody {
+  doc: ApiProgressDoc;
+  text: string;
+  /** The file's text now, when it is readable and differs from the kept copy. */
+  current: string | null;
 }

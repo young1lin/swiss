@@ -791,6 +791,7 @@ pub fn every_module() -> Vec<(&'static str, Vec<ToolDecl>)> {
         ("data", data_tools()),
         ("process", swiss_plugins::assistant_tools::process_tools()),
         ("lane", swiss_plugins::assistant_tools::lane_tools()),
+        ("progress", swiss_plugins::assistant_tools::progress_tools()),
         ("terminal", swiss_plugins::assistant_tools::terminal_tools()),
         ("llm", swiss_plugins::assistant_tools::llm_tools()),
         ("remote", swiss_plugins::assistant_tools::remote_tools()),
@@ -905,7 +906,7 @@ mod tests {
     #[test]
     fn every_tool_has_a_label_in_both_locales() {
         let mut names = names();
-        assert_eq!(names.len(), 75, "{names:?}");
+        assert_eq!(names.len(), 77, "{names:?}");
         // The window's page tools are the runtime's own, labelled beside the modules' tools.
         names.extend(swiss_plugins::llm_assistant::page::NAMES.iter().map(|name| name.to_string()));
         names.sort();
@@ -933,7 +934,7 @@ mod tests {
                 panic!("{module} did not register: {err}");
             });
         }
-        assert_eq!(tools.list().len(), 75);
+        assert_eq!(tools.list().len(), 77);
     }
 
     #[tokio::test]

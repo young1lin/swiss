@@ -29,11 +29,13 @@ import { h } from "../h.js";
 import { tr } from "../i18n.js";
 import { copyBtn } from "./copy.js";
 import markdownit from "../vendor/markdown-it/15.0.2/index.js";
+import taskLists from "../vendor/markdown-it-task-lists/2.1.1/index.js";
 import { loadMermaid, type Mermaid } from "../vendor/mermaid/12.1.0/index.js";
 
 const SAFE_HREF = /^(?:https?:|mailto:)/i;
 
 const md = markdownit({ html: false, linkify: true, breaks: true });
+md.use(taskLists, { label: true });
 // "pipeline.py" and "a@b.c" in a note are a file and a placeholder, not a site and an inbox:
 // only a URL written with its scheme becomes a link.
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });

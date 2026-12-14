@@ -54,7 +54,7 @@ const PARTS = ["memory", "llm", "gallery", "data-mongo", "data", "ops", "shell",
 
 const OPS = new Set([
   "process", "jobs", "logs", "runHistory", "remoteRuns", "remote",
-  "tunnels", "tunnelSheets", "terminal", "terminalSettings", "traffic", "lane",
+  "tunnels", "tunnelSheets", "terminal", "terminalSettings", "traffic", "lane", "progress",
 ]);
 
 function partFor(prefix: string): string {

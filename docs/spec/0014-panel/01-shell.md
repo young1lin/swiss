@@ -395,6 +395,14 @@ literal.
 - **A design is a gallery scene**: a new page or a redesign is drawn in `ui-scenes.ts` from
   `ui/`, `h` and `i18n` with made-up data, reviewed in the gallery, then built. Never a
   hand-written HTML mock with its own style sheet.
+- **Reading documents.** `reading()` caps prose at the content measure. `flow(items, {multiline: true})`
+  wraps human task titles in full; compact tool flows retain their single line. Markdown
+  tables preserve a minimum readable cell width and keep horizontal overflow in their own
+  scroller, rather than crushing a label column into individual letters.
+  The Progress prototype uses `docHead({actionsAside: true})` for verbs beside the title,
+  `flow({multiline: true})` for uncut human titles and visible open status marks, passive leaf
+  rows outside the tab order, and `kvRow({compact: true})` for a 4.5em label gutter. The whole
+  task uses one `reading()` measure; details and documents stay in the same column.
 - **Migrating deletes.** A page moved onto the library loses its old CSS and class names in the
   same change; no compatibility class survives, and the gate rows go down with it.
 - **The gallery** — `/admin/ui.html` (`ui-gallery.ts`, `ui-scenes.ts`; it borrows the sprite
@@ -557,6 +565,8 @@ to the library first.
 | segmented control | `seg(items, current, {key, label, fill})` — L3 only | `.seg` |
 | event list | `timeline(items, {open, body})`, `timelineMeta(parts)`, `timelineToggle()` | `.tl*` |
 | flow | `flow(items, {open, body, eager})`, `flowProse(…)`, `flowIO(parts)`, `flowHead(…lines)`, `factLine(parts, {lead})`, `flowToggle()` | `.fl*` |
+| progress | `stepMark(state, title?)`, `stepMeter(steps, {label})`, `stepTrack(steps, facts, {label, call})`, `stepCallout(state, title, sub?)`; numbered flow steps and `flowNest()` reuse the flow's expandable body | `.sm`, `.meter*`, `.step-track`, `.step-call*`, `.fl-num` |
+| overlay scroll | `scrollArea({id, label, capped}, …body)`, `scrollView(host)`; workspace side and main columns opt in without changing the shell's scroll owner | `.os`, `.os-view`, `.os-rail`, `.os-thumb` |
 | code block | `jsonCodeNode(value, all, {oneLine})`, `textNode()`, `valueBlock({label, notes, tools, text}, …)` | `pre.jv`, `pre.logs`, `.vblock*` |
 | form | `form`, `field({label, control, required, meta, hint, action, group})`, `checkField`, `pair`, `formActions`, `formCap`, `formFold`, `hint`; `inlineForm(…)` | `.form`, `.fld`, `.two`, `.inline-form` |
 | filter, pager, note | `filterInput(…)`, `pager({label, status, prev, next})`, `note(body, {busy, err})`, `failNote(…)` | `input.filter`, `.pager`, `.note` |

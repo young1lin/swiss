@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample · Performance measurement</title>
+<style>
+/* Fictional sample: a measurement. The headline says what changed and what did not, the method
+   says how it was measured, the chart and table carry every number, and the limits stay in view.
+   Chart: a dumbbell per scenario, one hue in two validated shades (before light, after dark);
+   values reach the reader through direct labels, hover/focus and the table. All data invented. */
+:root{color-scheme:light;--page:#f6f6f7;--surface:#fff;--ink:#191919;--muted:#666;--faint:#8a8a8a;--line:#e7e7e7;--axis:#c2c2c2;--before:#84b9f3;--after:#1b64be;--good:#006c10;--bad:#b42318;--accent:#1b64be;--sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--page:#0e0f12;--surface:#17191e;--ink:#efefef;--muted:#9c9c9c;--faint:#7a7a7a;--line:#303030;--axis:#474747;--before:#1757ac;--after:#6aabf1;--good:#53c556;--bad:#ff8a80;--accent:#6aabf1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:1000px;margin:0 auto;padding:36px 28px 44px}
+h1,h2,h3,p{margin:0}
+code{font:.86em var(--mono);overflow-wrap:anywhere}
+.eyebrow{font-size:12.5px;color:var(--muted)}
+h1{margin-top:10px;font-size:clamp(24px,3.3vw,32px);line-height:1.22;letter-spacing:-.015em;max-width:32ch;text-wrap:balance}
+.lede{margin-top:10px;max-width:66ch;color:var(--muted)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:24px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile .label{font-size:13px;color:var(--muted)}
+.tile .value{font-size:28px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
+.tile .value small{font-size:15px;font-weight:500;color:var(--muted);margin-left:3px}
+.delta{font-size:13px;font-weight:600}
+.delta.good{color:var(--good)}.delta.bad{color:var(--bad)}
+.delta span{color:var(--muted);font-weight:400}
+
+section{margin-top:30px}
+h2{font-size:17px;margin-bottom:4px}
+.sub{font-size:13.5px;color:var(--muted);margin-bottom:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;padding:14px 18px 0;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{width:10px;height:10px;border-radius:50%}
+.scroll{overflow-x:auto}
+.plot{position:relative;min-width:560px;padding:4px 10px 8px}
+.plot svg{display:block;width:100%;height:auto}
+.grid{stroke:var(--line);stroke-width:1}
+.base{stroke:var(--axis);stroke-width:1}
+.link{stroke:var(--axis);stroke-width:2;stroke-linecap:round}
+.tick{fill:var(--muted);font-size:11.5px;font-variant-numeric:tabular-nums}
+.row{fill:var(--ink);font-size:13px}
+.val{fill:var(--ink);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.val.soft{fill:var(--muted);font-weight:400}
+.mk{stroke:var(--surface);stroke-width:2;transition:r .12s ease}
+.mk.b{fill:var(--before)}.mk.a{fill:var(--after)}
+.hit{fill:transparent}
+.pt{cursor:default;outline:none}
+.pt:hover .mk,.pt:focus-visible .mk{r:8}
+.pt:focus-visible .hit{stroke:var(--accent);stroke-width:1.5}
+.tip{position:absolute;z-index:2;pointer-events:none;min-width:150px;padding:8px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 20px -8px rgba(0,0,0,.35);font-size:12.5px;line-height:1.45;opacity:0;transition:opacity .12s ease}
+.tip.on{opacity:1}
+.tip b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.tip .key{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.tip .key i{width:12px;height:2px;border-radius:1px}
+.tip .range{color:var(--muted)}
+
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 16px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tbody tr:last-child>*{border-bottom:0}
+thead th{font-size:12px;font-weight:600;color:var(--muted)}
+td small{color:var(--faint);margin-left:4px}
+td.good{color:var(--good);font-weight:600}td.bad{color:var(--bad);font-weight:600}td.flat{color:var(--muted)}
+
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.box{padding:16px 18px}
+.box dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 0;font-size:13.5px}
+.box dt{color:var(--faint)}.box dd{margin:0}
+.box ul{margin:10px 0 0;padding-left:18px;font-size:13.5px}
+.box li{margin:5px 0}
+details{margin-top:28px;padding-top:14px;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;color:var(--muted);width:max-content;max-width:100%}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+pre{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.foot{margin-top:24px;font-size:12.5px;color:var(--faint)}
+@media (max-width:680px){main{padding:22px 14px 32px}.pair{grid-template-columns:1fr}th,td{padding:9px 10px}}
+@media (prefers-reduced-motion:reduce){.mk,.tip{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Fictional sample · Performance measurement · 28 Nov, one machine</p>
+  <h1>Cold start is 38% faster. First search got 24 ms slower.</h1>
+  <p class="lede">Lazy index loading took 540 ms off a cold start and 330 ms off opening a large project. Warm start did not change beyond run-to-run noise. First search now pays part of the cost the start used to, and that regression is next.</p>
+
+  <div class="tiles">
+    <div class="tile"><p class="label">Cold start, median of 10</p><p class="value">880<small>ms</small></p><p class="delta good">↓ 540 ms (−38%) <span>vs main</span></p></div>
+    <div class="tile"><p class="label">Open a 10k-row project</p><p class="value">610<small>ms</small></p><p class="delta good">↓ 330 ms (−35%) <span>vs main</span></p></div>
+    <div class="tile"><p class="label">First search</p><p class="value">244<small>ms</small></p><p class="delta bad">↑ 24 ms (+11%) <span>vs main</span></p></div>
+  </div>
+
+  <section aria-labelledby="h-chart">
+    <h2 id="h-chart">Median time per scenario, before and after</h2>
+    <p class="sub">10 runs each after 3 discarded warm-ups. Hover or focus a dot for its range.</p>
+    <div class="card">
+      <div class="legend"><span><i style="background:var(--before)"></i>Before · main</span><span><i style="background:var(--after)"></i>After · this branch</span></div>
+      <div class="scroll">
+        <div class="plot" id="plot">
+          <svg viewBox="0 0 720 290" role="group" aria-label="Dumbbell chart of median times in milliseconds; the same values are in the table below">
+            <g aria-hidden="true">
+              <path class="grid" d="M200 24V246M322.5 24V246M445 24V246M567.5 24V246M690 24V246"/>
+              <path class="base" d="M200 246H690"/>
+              <g class="tick" text-anchor="middle"><text x="200" y="266">0</text><text x="322.5" y="266">400</text><text x="445" y="266">800</text><text x="567.5" y="266">1,200</text><text x="690" y="266">1,600</text></g>
+              <text class="tick" x="690" y="284" text-anchor="end">milliseconds, lower is better</text>
+              <g class="row"><text x="12" y="54">Cold start</text><text x="12" y="110">Warm start</text><text x="12" y="166">Open 10k-row project</text><text x="12" y="222">First search</text></g>
+              <path class="link" d="M469.5 50H634.9M293.4 106H294.9M386.8 162H487.9M267.4 218H274.7"/>
+              <text class="val" x="455" y="54" text-anchor="end">880</text><text class="val soft" x="649" y="54">1,420</text>
+              <text class="val" x="309" y="110">305 · no change</text>
+              <text class="val" x="372" y="166" text-anchor="end">610</text>
+              <text class="val" x="289" y="222">244 · slower</text>
+            </g>
+            <g class="pt" tabindex="0" data-k="Cold start · before" data-s="b" data-v="1,420 ms" data-r="range 1,360–1,510 ms" aria-label="Cold start before: median 1,420 ms, range 1,360 to 1,510"><circle class="hit" cx="634.9" cy="50" r="13"/><circle class="mk b" cx="634.9" cy="50" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="Cold start · after" data-s="a" data-v="880 ms" data-r="range 840–950 ms" aria-label="Cold start after: median 880 ms, range 840 to 950"><circle class="hit" cx="469.5" cy="50" r="13"/><circle class="mk a" cx="469.5" cy="50" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="Warm start · before" data-s="b" data-v="310 ms" data-r="range 290–335 ms" aria-label="Warm start before: median 310 ms, range 290 to 335"><circle class="hit" cx="294.9" cy="106" r="13"/><circle class="mk b" cx="294.9" cy="106" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="Warm start · after" data-s="a" data-v="305 ms" data-r="range 288–331 ms" aria-label="Warm start after: median 305 ms, range 288 to 331"><circle class="hit" cx="293.4" cy="106" r="13"/><circle class="mk a" cx="293.4" cy="106" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="Open 10k-row project · before" data-s="b" data-v="940 ms" data-r="range 900–1,010 ms" aria-label="Open project before: median 940 ms, range 900 to 1,010"><circle class="hit" cx="487.9" cy="162" r="13"/><circle class="mk b" cx="487.9" cy="162" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="Open 10k-row project · after" data-s="a" data-v="610 ms" data-r="range 585–650 ms" aria-label="Open project after: median 610 ms, range 585 to 650"><circle class="hit" cx="386.8" cy="162" r="13"/><circle class="mk a" cx="386.8" cy="162" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="First search · before" data-s="b" data-v="220 ms" data-r="range 208–231 ms" aria-label="First search before: median 220 ms, range 208 to 231"><circle class="hit" cx="267.4" cy="218" r="13"/><circle class="mk b" cx="267.4" cy="218" r="6"/></g>
+            <g class="pt" tabindex="0" data-k="First search · after" data-s="a" data-v="244 ms" data-r="range 236–259 ms" aria-label="First search after: median 244 ms, range 236 to 259"><circle class="hit" cx="274.7" cy="218" r="13"/><circle class="mk a" cx="274.7" cy="218" r="6"/></g>
+          </svg>
+          <div class="tip" id="tip" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-table">
+    <h2 id="h-table">Every number</h2>
+    <p class="sub">Median of 10 runs, with the fastest and slowest run.</p>
+    <div class="card scroll">
+      <table>
+        <thead><tr><th scope="col">Scenario</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Cold start</th><td>1,420 ms<small>1,360–1,510</small></td><td>880 ms<small>840–950</small></td><td class="good">−540 ms (−38%)</td></tr>
+          <tr><th scope="row">Warm start</th><td>310 ms<small>290–335</small></td><td>305 ms<small>288–331</small></td><td class="flat">within noise</td></tr>
+          <tr><th scope="row">Open 10k-row project</th><td>940 ms<small>900–1,010</small></td><td>610 ms<small>585–650</small></td><td class="good">−330 ms (−35%)</td></tr>
+          <tr><th scope="row">First search</th><td>220 ms<small>208–231</small></td><td>244 ms<small>236–259</small></td><td class="bad">+24 ms (+11%)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="pair" aria-label="Method and limits">
+    <div class="card box">
+      <h2>How it was measured</h2>
+      <dl>
+        <dt>Compared</dt><dd><code>main</code> at <code>a1b2c3d</code> against this branch at <code>9f8e7d6</code></dd>
+        <dt>Build</dt><dd>Release profile, same flags for both</dd>
+        <dt>Runs</dt><dd>hyperfine, 3 warm-ups discarded, 10 measured, alternating builds</dd>
+        <dt>Cold</dt><dd>File cache flushed before every cold-start run</dd>
+        <dt>Machine</dt><dd>One Windows laptop, 8 cores, on mains power, nothing else running</dd>
+      </dl>
+    </div>
+    <div class="card box">
+      <h2>What this does not show</h2>
+      <ul>
+        <li>macOS, Linux, or a laptop on battery: not measured.</li>
+        <li>Projects past 10k rows: the gain may grow or shrink.</li>
+        <li>Why first search is slower: the ranges do not overlap, so it is real; the cause is a guess (the index now loads on first use) until I profile it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <details>
+    <summary>Commands and raw results</summary>
+    <pre>hyperfine --warmup 3 --runs 10 --prepare 'scripts/flush-cache.ps1' \
+  'target/main/app --exit-after-ready' 'target/branch/app --exit-after-ready'
+
+raw JSON: bench/results-2026-11-28.json (attached to step 4)</pre>
+  </details>
+  <p class="foot">Fictional sample. Never infer a speed-up from passing tests; show the method, every number and what was not measured.</p>
+</main>
+<script>
+(() => {
+  const plot = document.getElementById('plot');
+  const tip = document.getElementById('tip');
+  const show = (g) => {
+    tip.replaceChildren();
+    const key = document.createElement('span'); key.className = 'key';
+    const line = document.createElement('i'); line.style.background = g.dataset.s === 'a' ? 'var(--after)' : 'var(--before)';
+    key.append(line, document.createTextNode(g.dataset.k));
+    const value = document.createElement('b'); value.textContent = g.dataset.v;
+    const range = document.createElement('span'); range.className = 'range'; range.textContent = g.dataset.r + ' · 10 runs';
+    tip.append(value, key, range);
+    const dot = g.querySelector('.mk').getBoundingClientRect();
+    const box = plot.getBoundingClientRect();
+    const x = dot.left + dot.width / 2 - box.left;
+    const y = dot.top - box.top;
+    tip.classList.add('on');
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(Math.max(x - w / 2, 4), box.width - w - 4) + 'px';
+    tip.style.top = (y - h - 10 >= 0 ? y - h - 10 : y + dot.height + 10) + 'px';
+  };
+  const hide = () => tip.classList.remove('on');
+  for (const g of plot.querySelectorAll('.pt')) {
+    g.addEventListener('pointerenter', () => show(g));
+    g.addEventListener('pointerleave', hide);
+    g.addEventListener('focus', () => show(g));
+    g.addEventListener('blur', hide);
+  }
+})();
+</script>
+</body>
+</html>

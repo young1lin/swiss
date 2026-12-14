@@ -350,6 +350,7 @@ tools. Route bindings follow the mounted API:
 | | `memory_ask` | read | `POST /api/knowledge/ask` |
 | `lane` | `lane_list` | read | `GET /api/lane` |
 | | `lane_release` | operate | `POST /api/lane/{id}/release` |
+| `progress` | `progress_list`, `progress_task` | read | `GET /api/progress`, `GET /api/progress/{id}` |
 
 `POST /api/lane/{id}/done` is the lane client's own report of an exit code, so no tool
 binds it; `lane_release` is the operator's way to free a hold. Group tools name the scope

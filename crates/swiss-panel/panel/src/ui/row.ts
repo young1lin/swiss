@@ -120,8 +120,8 @@ export function row(o: RowOpts): HTMLElement {
 
 /** A label / value pair - config, system facts. The value is mono when it is one you would
  *  copy (a path, a key); a sentence stays sans. */
-export function kvRow(label: string, value: HChild, o: { mono?: boolean; title?: string } = {}): HTMLElement {
-  return h("div", { class: "kv" },
+export function kvRow(label: string, value: HChild, o: { mono?: boolean; title?: string; compact?: boolean } = {}): HTMLElement {
+  return h("div", { class: "kv" + (o.compact ? " compact" : "") },
     h("span", { class: "kv-k" }, label),
     h("span", { class: "kv-v" + (o.mono ? " mono" : ""), title: o.title }, value));
 }

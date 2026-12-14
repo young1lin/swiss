@@ -18,7 +18,7 @@
 //! Code seat and an agents seat from this process's environment, plus every seat a successful
 //! install recorded. The general `swiss` skill covers
 //! safe setup; `swiss-remote` holds the remote CLI contract; `swiss-memory` holds the memory tool
-//! and CLI contract (SPEC §memory). A single-file release cannot read any skill from beside the
+//! and CLI contract (SPEC §memory); `swiss-progress` covers reported tasks and handoffs. A single-file release cannot read any skill from beside the
 //! binary.
 //!
 //! Which skills land is the user's answer, so nothing here installs by default and a refresh never
@@ -35,6 +35,16 @@ const SETUP_MD: &str = include_str!("../SETUP.md");
 const REMOTE_SKILL_MD: &str = include_str!("skill_assets/remote/SKILL.md");
 const REMOTE_REFERENCE_MD: &str = include_str!("skill_assets/remote/REFERENCE.md");
 const MEMORY_SKILL_MD: &str = include_str!("skill_assets/memory/SKILL.md");
+const PROGRESS_SKILL_MD: &str = include_str!("skill_assets/progress/SKILL.md");
+const PROGRESS_DEMO_HTML: &str = include_str!("skill_assets/progress/references/demo-links.html");
+const PROGRESS_VERIFY_HTML: &str = include_str!("skill_assets/progress/references/verification.html");
+const PROGRESS_ACCEPTANCE_HTML: &str = include_str!("skill_assets/progress/references/acceptance-review.html");
+const PROGRESS_BEFORE_AFTER_HTML: &str = include_str!("skill_assets/progress/references/before-after.html");
+const PROGRESS_DECISION_HTML: &str = include_str!("skill_assets/progress/references/decision.html");
+const PROGRESS_ROLLOUT_HTML: &str = include_str!("skill_assets/progress/references/rollout.html");
+const PROGRESS_BENCHMARK_HTML: &str = include_str!("skill_assets/progress/references/benchmark.html");
+const PROGRESS_WORK_LOG_HTML: &str = include_str!("skill_assets/progress/references/work-log.html");
+const PROGRESS_AUTHORING_MD: &str = include_str!("skill_assets/progress/references/page-authoring.md");
 
 /// The remote skill's step that asks for the brief (SPEC §remote.cli `brief`). Claude Code runs a
 /// `` !`command` `` in a skill as the skill loads, with `$ARGUMENTS` the words that followed its
@@ -48,10 +58,11 @@ const BRIEF_TOOLS: &str = "allowed-tools: Bash(swiss remote brief:*)";
 const SKILL_NAME: &str = "swiss";
 const REMOTE_SKILL_NAME: &str = "swiss-remote";
 const MEMORY_SKILL_NAME: &str = "swiss-memory";
-const SHIPPED_SKILLS: [(&str, &str); 3] = [
+const SHIPPED_SKILLS: [(&str, &str); 4] = [
     (SKILL_NAME, SKILL_MD),
     (REMOTE_SKILL_NAME, REMOTE_SKILL_MD),
     (MEMORY_SKILL_NAME, MEMORY_SKILL_MD),
+    ("swiss-progress", PROGRESS_SKILL_MD),
 ];
 
 /// The skills whose Claude Code copy runs a command as it loads: (name, the step every other
@@ -151,6 +162,17 @@ fn companions(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
         SKILL_NAME => &[("SETUP.md", SETUP_MD)],
         REMOTE_SKILL_NAME => &[("REFERENCE.md", REMOTE_REFERENCE_MD)],
+        "swiss-progress" => &[
+            ("references/demo-links.html", PROGRESS_DEMO_HTML),
+            ("references/verification.html", PROGRESS_VERIFY_HTML),
+            ("references/acceptance-review.html", PROGRESS_ACCEPTANCE_HTML),
+            ("references/before-after.html", PROGRESS_BEFORE_AFTER_HTML),
+            ("references/decision.html", PROGRESS_DECISION_HTML),
+            ("references/rollout.html", PROGRESS_ROLLOUT_HTML),
+            ("references/benchmark.html", PROGRESS_BENCHMARK_HTML),
+            ("references/work-log.html", PROGRESS_WORK_LOG_HTML),
+            ("references/page-authoring.md", PROGRESS_AUTHORING_MD),
+        ],
         _ => &[],
     }
 }
@@ -416,7 +438,8 @@ impl Places {
         let target = dir.join(name).join(file);
         let directory = target.parent().ok_or_else(|| format!("{file} has a directory"))?;
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-        let staged = directory.join(format!(".{file}-{}.tmp", swiss_core::util::random_hex(12)));
+        let basename = target.file_name().ok_or_else(|| format!("{file} has a filename"))?.to_string_lossy();
+        let staged = directory.join(format!(".{basename}-{}.tmp", swiss_core::util::random_hex(12)));
         let result = std::fs::write(&staged, text)
             .and_then(|_| retry_busy(|| std::fs::rename(&staged, &target)))
             .map_err(|e| format!("could not install {file} in {root}: {e}"));
@@ -595,7 +618,7 @@ mod tests {
         let installed = home.plant_old_copy(".agents", "swiss");
         std::fs::create_dir_all(home.0.join(".claude/skills/swiss-memory")).expect("mkdir");
         let rows = home.places().status();
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].name, "swiss");
         assert_eq!(
             rows[0].locations.iter().map(|l| l.root.as_str()).collect::<Vec<_>>(),
@@ -782,7 +805,7 @@ mod tests {
     fn list_says_which_skills_load_by_themselves() {
         let rows = TempHome::new().places().status();
         let loads: Vec<_> = rows.iter().map(|s| (s.name.as_str(), s.loads_by_itself)).collect();
-        assert_eq!(loads, [("swiss", false), ("swiss-remote", false), ("swiss-memory", true)]);
+        assert_eq!(loads, [("swiss", false), ("swiss-remote", false), ("swiss-memory", true), ("swiss-progress", true)]);
         for skill in &rows {
             assert!(!skill.description.is_empty(), "{}", skill.name);
             assert!(!skill.description.starts_with('>'), "{}: the block's text, not its marker", skill.name);
@@ -948,6 +971,34 @@ mod tests {
         // SHA256SUMS covers SETUP.md beside the archives, the update assets and update.json.
         assert!(workflow.contains("add swiss-*.patch.zst update.json SETUP.md"));
         assert!(workflow.contains("sha256sum \"${files[@]}\" > SHA256SUMS"));
+    }
+
+    #[test]
+    fn progress_installs_and_refreshes_its_nested_html_references() {
+        let home = TempHome::new();
+        for root in [".claude", ".agents"] {
+            home.places().install_one("swiss-progress", root).expect("install progress");
+            for (file, _) in companions("swiss-progress") {
+                assert!(home.file(root, "swiss-progress").parent().expect("skill directory").join(file).is_file(), "missing {root}/{file}");
+            }
+        }
+        // Every file shipped in the source references folder must be embedded as a companion.
+        let shipped = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/skill_assets/progress/references")).expect("references folder");
+        for entry in shipped {
+            let name = format!("references/{}", entry.expect("entry").file_name().to_string_lossy());
+            assert!(companions("swiss-progress").iter().any(|(file, _)| *file == name), "{name} is not embedded");
+        }
+        let reference = home.file(".agents", "swiss-progress").parent().expect("skill directory").join("references/demo-links.html");
+        std::fs::write(&reference, "changed reference").expect("edit");
+        let directory = reference.parent().expect("reference directory");
+        std::fs::remove_file(directory.join("verification.html")).expect("remove companion");
+        std::fs::write(directory.join("owner-notes.txt"), "keep this").expect("user addition");
+        assert_eq!(state_of(&home.places().status(), "swiss-progress", ".agents"), CopyState::Outdated);
+        assert!(home.places().refresh_installed().failed.is_empty());
+        assert_eq!(state_of(&home.places().status(), "swiss-progress", ".agents"), CopyState::Current);
+        assert_eq!(std::fs::read_to_string(directory.join("owner-notes.txt")).expect("preserved"), "keep this");
+        let workflow = include_str!("../.github/workflows/build.yml");
+        assert!(workflow.contains("cp -R src/skill_assets/progress/references dist-stage/skills/swiss-progress/"));
     }
 
     #[test]

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample · Demo checkpoint</title>
+<style>
+/* Fictional sample: a demo checkpoint the owner can open and try. Every port, time and result
+   is invented. Keep what helps your task and change the rest; this is not a required layout.
+   Swiss sets data-theme="light|dark" on <html>; the dark block below answers it. */
+:root{color-scheme:light;--bg:#f6f6f3;--card:#fff;--ink:#1c1e23;--muted:#5f6571;--faint:#8a909b;--line:#e3e3de;--accent:#4447c9;--accent-ink:#fff;--accent-soft:#ecebfc;--ok:#167a3b;--ok-soft:#e2f3e7;--warn:#9a5600;--warn-soft:#fcefd9;--idle:#646b77;--idle-soft:#eef0f2;--lift:0 1px 0 rgba(20,22,30,.04),0 10px 28px -16px rgba(20,22,30,.28);--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--bg:#131418;--card:#1b1d23;--ink:#e8e9ee;--muted:#a3a8b4;--faint:#7d8391;--line:#2c2f38;--accent:#a9adff;--accent-ink:#17183a;--accent-soft:#262852;--ok:#72d796;--ok-soft:#163323;--warn:#f2b35e;--warn-soft:#372812;--idle:#9da3ae;--idle-soft:#262930;--lift:0 1px 0 rgba(0,0,0,.3),0 12px 30px -16px rgba(0,0,0,.8)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:40px 32px 44px}
+h1,h2,h3,p{margin:0}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.86em;overflow-wrap:anywhere}
+
+.eyebrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;color:var(--muted);font-size:13px}
+.sample{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--idle-soft);color:var(--idle)}
+h1{margin-top:14px;font-size:clamp(26px,3.6vw,38px);line-height:1.18;letter-spacing:-.022em;font-weight:700;max-width:24ch;text-wrap:balance}
+.lede{margin-top:12px;max-width:62ch;color:var(--muted);font-size:16px}
+.status{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+
+.chip{display:inline-flex;align-items:center;gap:7px;padding:3px 10px 3px 9px;border-radius:999px;font-size:13px;font-weight:550;line-height:1.5;white-space:nowrap}
+.chip::before{content:"";width:8px;height:8px;border-radius:50%;flex:none}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.ok::before{background:currentColor}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}.chip.warn::before{border:2px solid currentColor}
+.chip.idle{background:var(--idle-soft);color:var(--idle)}.chip.idle::before{border:2px dashed currentColor}
+
+section{margin-top:40px}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 24px;margin-bottom:14px}
+h2{font-size:18px;letter-spacing:-.01em}
+.head p{color:var(--muted);font-size:14px}
+
+.entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.entry{display:flex;flex-direction:column;gap:10px;padding:18px 18px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--lift);transition:transform .18s ease,border-color .18s ease}
+.entry:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.entry-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-weight:700}
+.port{font:12px var(--mono);color:var(--faint);padding:2px 7px;border:1px solid var(--line);border-radius:6px}
+.entry h3{font-size:17px}
+.entry p{color:var(--muted);font-size:14px}
+.try{font-size:13.5px;padding:9px 11px;border-radius:9px;background:var(--bg)}
+.try b{display:block;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.entry-foot{margin-top:auto;padding-top:6px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.open{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;text-decoration:none}
+.open:hover{filter:brightness(1.08)}
+.open svg{width:14px;height:14px}
+
+.path{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.path li{display:grid;grid-template-columns:32px 1fr auto;gap:4px 14px;align-items:start;padding:16px 18px}
+.path li+li{border-top:1px solid var(--line)}
+.n{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);font:600 13px var(--sans);color:var(--muted)}
+.path strong{display:block;font-weight:600}
+.path span.exp{display:block;color:var(--muted);font-size:14px}
+.path .chip{margin-top:1px}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.col{padding:18px;border-radius:14px;border:1px solid var(--line)}
+.col.done{background:color-mix(in srgb,var(--ok-soft) 55%,transparent)}
+.col h3{font-size:15px;margin-bottom:8px}
+.col ul{margin:0;padding-left:18px}
+.col li{margin:5px 0}
+.col li::marker{color:var(--faint)}
+
+details{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;color:var(--muted);font-weight:550;width:max-content;max-width:100%}
+summary:hover{color:var(--ink)}
+.trail{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:14px 0 0;font-size:14px}
+.trail dt{color:var(--faint)}
+.trail dd{margin:0}
+pre{margin:6px 0 0;padding:10px 12px;border-radius:9px;background:var(--card);border:1px solid var(--line);font:12.5px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.foot{margin-top:28px;color:var(--faint);font-size:13px}
+
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+@media (max-width:640px){main{padding:24px 16px 32px}.split{grid-template-columns:1fr}.path li{grid-template-columns:28px 1fr}.path .chip{grid-column:2;justify-self:start}.trail{grid-template-columns:1fr}.trail dt{margin-top:6px}}
+@media (prefers-reduced-motion:reduce){.entry{transition:none}.entry:hover{transform:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow"><span class="sample">Fictional sample</span><span>Demo checkpoint · updated 14:20</span></div>
+    <h1>Three previews are up. Live sync between them is next.</h1>
+    <p class="lede">Each workspace opens with its own data. What you can try now is editing in one; what is not yet shown is that edit arriving in the others without a refresh.</p>
+    <div class="status" aria-label="Where the demo stands">
+      <span class="chip ok">3 of 3 previews opened</span>
+      <span class="chip warn">Live sync not yet verified</span>
+      <span class="chip idle">Reconnection not tried</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="open-h">
+    <div class="head"><h2 id="open-h">Open a preview</h2><p>Each link fetches its token from the vault when clicked.</p></div>
+    <div class="entries">
+      <article class="entry">
+        <div class="entry-top"><span class="mark" aria-hidden="true">W</span><span class="port">127.0.0.1:4101</span></div>
+        <h3>Writer</h3>
+        <p>Where an edit starts. Use it first in the walkthrough below.</p>
+        <div class="try"><b>Try</b>Add a paragraph to “Sprint notes”.</div>
+        <div class="entry-foot"><a class="open" href="http://127.0.0.1:4101/?token=${secret://sample-writer-token}" target="_blank" rel="noopener">Open writer <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a><span class="chip ok">Opened 14:20</span></div>
+      </article>
+      <article class="entry">
+        <div class="entry-top"><span class="mark" aria-hidden="true">R</span><span class="port">127.0.0.1:4102</span></div>
+        <h3>Reviewer</h3>
+        <p>A second person on the same note. Watch here for the writer's edit.</p>
+        <div class="try"><b>Try</b>Keep it open beside Writer; do not refresh.</div>
+        <div class="entry-foot"><a class="open" href="http://127.0.0.1:4102/?token=${secret://sample-reviewer-token}" target="_blank" rel="noopener">Open reviewer <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a><span class="chip ok">Opened 14:20</span></div>
+      </article>
+      <article class="entry">
+        <div class="entry-top"><span class="mark" aria-hidden="true">C</span><span class="port">127.0.0.1:4103</span></div>
+        <h3>Recovery</h3>
+        <p>Goes offline on purpose, then reconnects, to show it catches up.</p>
+        <div class="try"><b>Try</b>Use the “Go offline” switch in its toolbar.</div>
+        <div class="entry-foot"><a class="open" href="http://127.0.0.1:4103/?token=${secret://sample-recovery-token}" target="_blank" rel="noopener">Open recovery <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a><span class="chip ok">Opened 14:21</span></div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="path-h">
+    <div class="head"><h2 id="path-h">Try it in two minutes</h2><p>The same path I am checking. Each line says what I saw, or that I have not yet.</p></div>
+    <ol class="path">
+      <li><span class="n">1</span><div><strong>Open Writer and Reviewer side by side.</strong><span class="exp">Both show “Sprint notes” with the same three paragraphs.</span></div><span class="chip ok">Seen 14:22</span></li>
+      <li><span class="n">2</span><div><strong>Type a paragraph in Writer.</strong><span class="exp">It appears in Reviewer within a second, without a refresh.</span></div><span class="chip warn">Checking now</span></li>
+      <li><span class="n">3</span><div><strong>Take Recovery offline, edit in Writer, then reconnect.</strong><span class="exp">Recovery catches up and shows the edit once, not twice.</span></div><span class="chip idle">Not tried</span></li>
+    </ol>
+  </section>
+
+  <section class="split" aria-label="What is and is not established">
+    <div class="col done">
+      <h3>Established</h3>
+      <ul><li>All three previews load in a browser with separate data.</li><li>A draft survives a restart of Writer (checked 13:55).</li></ul>
+    </div>
+    <div class="col">
+      <h3>Not yet established</h3>
+      <ul><li>That an edit reaches another workspace live.</li><li>That a reconnecting workspace catches up without duplicates.</li><li>Whether the demo is ready for you to try on your own.</li></ul>
+    </div>
+  </section>
+
+  <details>
+    <summary>Where these entries come from</summary>
+    <dl class="trail">
+      <dt>Started</dt><dd><code>npm run preview -- --instances 3</code> in the task checkout</dd>
+      <dt>Ports</dt><dd>Read from the preview's own startup log, then opened to confirm</dd>
+      <dt>Tokens</dt><dd>Stored with <code>swiss secret set sample-writer-token</code> (and the other two) from that log, never printed; refreshed when a preview restarts</dd>
+      <dt>Restart</dt><dd><pre>npm run preview -- --instances 3 --reuse-data</pre></dd>
+    </dl>
+  </details>
+  <p class="foot">Fictional sample. On a real page every port, time and result is one you observed, and a link is listed only after you opened it.</p>
+</main>
+</body>
+</html>

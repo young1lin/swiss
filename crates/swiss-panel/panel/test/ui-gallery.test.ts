@@ -43,6 +43,8 @@ const SRC = join(import.meta.dirname, "..", "src");
 
 /** Exports that draw nothing a reader could look at - each with why it is not a section. */
 const HELPERS: Record<string, string> = {
+  htmlPageContext: "passes theme and language into an existing authored document; draws nothing",
+  retainHtmlPage: "moves an unchanged authored document across a repaint, preserving its existing state",
   dayLabel: "the timeline's day heading words - drawn by timeline()",
   timeLabel: "the timeline's clock words - drawn by timeline()",
   fmtMs: "the timeline's duration words - drawn by timeline()",
@@ -67,6 +69,7 @@ const HELPERS: Record<string, string> = {
   copyText: "puts words on the clipboard - copyBtn() calls it, draws nothing",
   dockShow: "brings back a pane its dock folded - called by a page's run or tab, draws nothing",
   sheetOpen: "sheet()'s open flag",
+  scrollView: "the node that scrolls inside a scrollArea() - a page reads or restores its position, draws nothing",
   showSheet: "puts a sheet() on screen - the demo's opener",
   initSheet: "makes #sheet modal - the gallery boots it",
   decodeStrings: "parses JSON-in-a-string for jsonCodeNode() - fed to every code block here",
@@ -114,6 +117,7 @@ const HELPERS: Record<string, string> = {
 
 /** The shape each drawing function leaves in the DOM: how a claim is checked. */
 const SIG: Record<string, string> = {
+  htmlPage: "iframe.html-page[srcdoc]",
   btn: ".btn:not(.icon)",
   iconBtn: ".btn.icon",
   actionBtn: ".btn.icon[data-action]",
@@ -144,6 +148,17 @@ const SIG: Record<string, string> = {
   resultTable: ".result-table-wrap > table.result-table > tbody > tr",
   resultChart: ".result-chart > svg[role=img]",
   scrollBox: ".fl-scroll > *",
+  scrollArea: ".os > .os-view + .os-rail > .os-thumb",
+  stepMark: ".sm[data-state]",
+  stepWord: ".sm[data-state][title]",
+  stepMeter: ".meter[role=progressbar] > .meter-seg",
+  stepCallout: ".step-call[data-state][role=status] > .sm + .step-call-text > .step-call-title",
+  stepTrack: ".step-track > .meter[role=progressbar] + .fl-facts > .fl-fact",
+  shotStrip: ".shot-strip > .shot-cap + .shot-row > button.shot",
+  shotThumb: "button.shot > .shot-frame > img[loading=lazy]",
+  openViewer: "[data-demo=viewer]",
+  commitChips: ".commit-chips > button.commit-chip",
+  commitWhere: ".commit-where > .step-call + .kv",
   editList: ".edit-list[style*=\"--edit-cols\"] > .edit-line",
   editLine: ".edit-line > input + select + .dd",
   editSub: ".edit-line > .edit-sub:not([hidden])",
@@ -178,12 +193,13 @@ const SIG: Record<string, string> = {
   pickList: ".pick-list[role=listbox] > .pick-row",
   pickRow: "button.pick-row[role=option] > .pick-top > .pick-name",
   catChip: ".cat",
-  docHead: "header.doc-head > h2.doc-title",
+  docHead: "header.doc-head h2.doc-title",
   markdownNode: ".md > p",
   refLink: "button.ref",
   diffNode: ".diff > details.diff-file > pre.diff-body > .dl.add[data-n]",
   graphView: ".gv > .gv-stage[role=group] > .gv-canvas",
   graphLegend: ".gv-legend > .gv-key > .gv-sw",
+  reading: ".reading",
   kvRow: ".kv",
   row: ".lrow",
   portChip: ".pchip",
@@ -361,7 +377,7 @@ describe("SPEC §panel.ui - every export is on the page", () => {
 
 describe("SPEC §panel.ui - the scenes", () => {
   it("the page scenes include the conversation reference", () => {
-    expect(SCENES.map((s) => s.id)).toEqual(["analysis", "desktop-overview", "conversation", "content", "resource", "event", "empty", "process", "running"]);
+    expect(SCENES.map((s) => s.id)).toEqual(["analysis", "desktop-overview", "conversation", "content", "resource", "event", "empty", "process", "running", "progress", "progress-task"]);
   });
 
   for (const s of SCENES) {

@@ -174,6 +174,8 @@ const assistant: Record<string, string> = {
   "assistant.tool.process_child_stop": "Stop a child",
   "assistant.tool.lane_list": "Lane",
   "assistant.tool.lane_release": "Release a lane hold",
+  "assistant.tool.progress_list": "Progress",
+  "assistant.tool.progress_task": "A progress task",
   "assistant.tool.terminal_sessions": "Terminal sessions",
   "assistant.tool.llm_status": "Model status",
   "assistant.tool.llm_runs": "Agent runs",

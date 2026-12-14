@@ -458,6 +458,7 @@ async fn catalog() -> Catalog {
         .merge(swiss_host::services::api::mount(services.clone()))
         .merge(swiss_plugins::terminal_api::mount(swiss_plugins::terminal_api::TerminalState::new()))
         .merge(swiss_plugins::lane::api::mount(swiss_plugins::lane::LaneSlot::new()))
+        .merge(swiss_plugins::progress::api::mount(swiss_plugins::progress::ProgressSlot::new()))
         .merge(swiss_remote::api::mount(swiss_remote::api::RemoteState::new()))
         .merge(swiss_plugins::memory_api::mount(Arc::new(swiss_plugins::memory_api::MemoryState::with_llm(llm.clone()))))
         .merge(swiss_plugins::llm_api::mount_with_analysis(llm, services.clone(), analysis.clone(), consoles))

@@ -34,6 +34,16 @@ const read = (rel: string): Buffer => readFileSync(fileURLToPath(new URL(DIR + r
 const sha = (rel: string): string => createHash("sha256").update(read(rel)).digest("hex").toUpperCase();
 
 describe("vendored markdown-it 15.0.2", () => {
+  it("ships the stock ISC task-list plugin and renders read-only checked items", () => {
+    expect(sha("markdown-it-task-lists/2.1.1/markdown-it-task-lists.min.js")).toBe("4F3B23F41BB3787957DA2602FBCCC4DF0D017928C1FCE62583159E096B832A81");
+    expect(read("markdown-it-task-lists/LICENSE").toString("utf8")).toContain("Copyright (c) 2016, Revin Guillen");
+    const sandbox: Record<string, unknown> = {};
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(read("markdown-it-task-lists/2.1.1/markdown-it-task-lists.min.js").toString("utf8"), sandbox);
+    const plugin = sandbox.markdownitTaskLists as (md: ReturnType<typeof markdownit>) => void;
+    expect(markdownit({ html: false }).use(plugin).render("- [x] done")).toContain('checked=""');
+  });
   /** The SHA-256 of the npm tarball's dist/browser/markdown-it.esm.min.mjs at vendoring time. A
    *  different hash is an upstream re-release under the same version or a local edit - both need eyes. */
   it("is the stock npm build, byte for byte", () => {

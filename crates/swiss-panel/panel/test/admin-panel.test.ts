@@ -226,8 +226,17 @@ describe("admin panel assets", () => {
       addEventListener: () => {}, removeEventListener: () => {},
     };
     const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const prevSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
     Object.assign(globalThis, {
       document: doc, window: globalThis,
+      // This is an import/boot probe, not a network test. A real Node WebSocket schedules a
+      // disconnect notice that can outlive these permissive DOM stubs under suite load.
+      WebSocket: class {
+        binaryType = "arraybuffer";
+        addEventListener(): void {}
+        send(): void {}
+        close(): void {}
+      },
       // h.js classifies built children with instanceof Node; the permissive element stub
       // is never one, so a bare base class keeps frag() on the appendChild path.
       Node: class {},
@@ -255,6 +264,8 @@ describe("admin panel assets", () => {
     } finally {
       // Leave the worker as we found it, as far as we can.
       if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
+      if (prevSocket) Object.defineProperty(globalThis, "WebSocket", prevSocket);
+      else delete (globalThis as Record<string, unknown>).WebSocket;
     }
   });
 });

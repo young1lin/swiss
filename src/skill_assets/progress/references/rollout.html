@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample · Staged rollout</title>
+<style>
+/* Fictional sample: a migration rolled out in stages. Where it stands, the gate for the next
+   stage with each criterion's observed value, which environment has seen which check, and the
+   way back. Every figure is invented; a real page cites where each was read. */
+:root{color-scheme:light;--bg:#f5f6f8;--card:#fff;--ink:#141a22;--muted:#5b6574;--faint:#8b95a3;--line:#e0e4ea;--soft:#f0f2f5;--now:#047857;--now-soft:#d9f3e8;--ok:#15803d;--ok-soft:#dcf2e2;--warn:#9a5b00;--warn-soft:#fdf0d8;--bad:#b42318;--bad-soft:#fce4e1;--idle:#667085;--idle-soft:#eceff3;--sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1318;--card:#161b22;--ink:#e6ebf1;--muted:#a0aab7;--faint:#788392;--line:#29303a;--soft:#1c222a;--now:#34d399;--now-soft:#11352a;--ok:#6dd58c;--ok-soft:#143021;--warn:#f0b65c;--warn-soft:#372811;--bad:#ff8f84;--bad-soft:#3d1d1a;--idle:#98a2b3;--idle-soft:#242a33}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+main{max-width:1060px;margin:0 auto;padding:36px 28px 44px}
+h1,h2,h3,p{margin:0}
+code{font:.86em var(--mono);overflow-wrap:anywhere}
+.num{font-variant-numeric:tabular-nums}
+.eyebrow{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.live{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--now)}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px var(--now-soft)}
+h1{margin-top:10px;font-size:clamp(25px,3.4vw,34px);line-height:1.2;letter-spacing:-.02em;max-width:30ch;text-wrap:balance}
+.lede{margin-top:10px;max-width:66ch;color:var(--muted)}
+
+.rail{list-style:none;margin:26px 0 0;padding:20px 22px;display:grid;grid-template-columns:repeat(4,1fr);gap:0;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.stage{position:relative;padding:0 14px 0 0}
+.stage::before{content:"";position:absolute;top:11px;left:24px;right:0;height:2px;background:var(--line)}
+.stage.done::before{background:var(--ok)}
+.stage:last-child::before{display:none}
+.dot{position:relative;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--card);border:2px solid var(--line);color:var(--card)}
+.done .dot{background:var(--ok);border-color:var(--ok)}
+.done .dot svg{width:13px;height:13px}
+.now .dot{border-color:var(--now);box-shadow:0 0 0 5px var(--now-soft)}
+.now .dot::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--now)}
+.stage h3{margin-top:12px;font-size:15px}
+.stage .when{font-size:12.5px;color:var(--muted)}
+.now h3{color:var(--now)}
+.gate{margin-top:8px;font-size:12.5px;color:var(--faint);padding-right:8px}
+
+section{margin-top:32px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 20px;margin-bottom:12px}
+h2{font-size:17px}
+.head p{font-size:13.5px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:last-child>*{border-bottom:0}
+thead th{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);background:var(--soft)}
+tbody th{font-weight:600}
+td small{display:block;color:var(--faint);font-size:12.5px}
+.s{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.s::before{content:"";width:7px;height:7px;border-radius:50%}
+.s.ok{background:var(--ok-soft);color:var(--ok)}.s.ok::before{background:currentColor}
+.s.warn{background:var(--warn-soft);color:var(--warn)}.s.warn::before{border:2px solid currentColor;width:5px;height:5px}
+.s.bad{background:var(--bad-soft);color:var(--bad)}.s.bad::before{background:currentColor;border-radius:1px;transform:rotate(45deg)}
+.s.idle{background:var(--idle-soft);color:var(--idle)}.s.idle::before{border:1.5px dashed currentColor;width:6px;height:6px}
+.s.na{background:none;color:var(--faint);font-weight:500}.s.na::before{display:none}
+
+.matrix{min-width:620px}
+.matrix td,.matrix th{text-align:center}
+.matrix tbody th,.matrix thead th:first-child{text-align:left}
+
+.pair{display:grid;grid-template-columns:1.1fr 1fr;gap:14px}
+.back{padding:18px 20px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.back dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:12px 0 0;font-size:14px}
+.back dt{color:var(--faint)}.back dd{margin:0}
+.watch{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.watch li{display:grid;grid-template-columns:52px 1fr;gap:10px;font-size:14px}
+.watch time{font:600 12.5px var(--mono);color:var(--now);padding-top:2px}
+
+details{margin-top:30px;padding-top:14px;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600;color:var(--muted);width:max-content;max-width:100%}
+summary:focus-visible{outline:2px solid var(--now);outline-offset:3px;border-radius:4px}
+pre{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.foot{margin-top:24px;font-size:12.5px;color:var(--faint)}
+@media (max-width:720px){main{padding:22px 14px 32px}.rail{grid-template-columns:1fr;gap:16px;padding:18px}.stage{display:grid;grid-template-columns:24px 1fr;column-gap:14px;padding:0}.stage::before{top:28px;bottom:-16px;left:11px;right:auto;width:2px;height:auto}.stage h3{margin-top:0;grid-column:2;grid-row:1}.stage .when,.stage .gate{grid-column:2}.stage .gate{margin-top:2px}.dot{grid-row:1/span 3}.pair{grid-template-columns:1fr}th,td{padding:10px 12px}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow"><span class="live">Stage 3 live since 09:00</span><span>Fictional sample · Staged rollout · read at 14:40</span></p>
+  <h1>10% of workspaces now read from the new search index.</h1>
+  <p class="lede">Results match the old index and latency is within budget. The error rate sits just above its baseline, so I am holding here and rechecking before asking to go wider.</p>
+
+  <ol class="rail" aria-label="Rollout stages">
+    <li class="stage done"><span class="dot"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><h3>Shadow reads</h3><p class="when">Done · 24 Nov</p><p class="gate">Both indexes queried, old one answers. Gate: mismatches under 0.1% for 48 h.</p></li>
+    <li class="stage done"><span class="dot"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span><h3>1% of workspaces</h3><p class="when">Done · 26 Nov</p><p class="gate">Gate: errors at baseline for 24 h.</p></li>
+    <li class="stage now" aria-current="step"><span class="dot"></span><h3>10% of workspaces</h3><p class="when">Now · since 09:00 today</p><p class="gate">Gate: the four criteria below.</p></li>
+    <li class="stage"><span class="dot"></span><h3>Everyone</h3><p class="when">Not before Friday</p><p class="gate">Needs your go-ahead after the stage 3 gate.</p></li>
+  </ol>
+
+  <section aria-labelledby="h-gate">
+    <div class="head"><h2 id="h-gate">Gate for stage 3</h2><p>Each value read from the canary dashboard at 14:40</p></div>
+    <div class="card scroll">
+      <table>
+        <thead><tr><th scope="col">Criterion</th><th scope="col">Needs</th><th scope="col">Observed</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Results match the old index</th><td class="num">under 0.1% differ</td><td class="num">0.02%<small>3 of 15,204 queries; all three are ties in ranking</small></td><td><span class="s ok">Met</span></td></tr>
+          <tr><th scope="row">Query latency, p95</th><td class="num">at most 120 ms</td><td class="num">96 ms<small>old index: 131 ms over the same hours</small></td><td><span class="s ok">Met</span></td></tr>
+          <tr><th scope="row">Error rate</th><td class="num">at baseline, 0.30%</td><td class="num">0.31%<small>two timeouts from one workspace; rechecking at 15:00</small></td><td><span class="s warn">Watching</span></td></tr>
+          <tr><th scope="row">Time at this stage</th><td class="num">24 h</td><td class="num">5 h 40 min</td><td><span class="s idle">Not yet</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-env">
+    <div class="head"><h2 id="h-env">Which environment has seen what</h2><p>“Not run” makes no claim either way</p></div>
+    <div class="card scroll">
+      <table class="matrix">
+        <thead><tr><th scope="col">Check</th><th scope="col">Local</th><th scope="col">Staging</th><th scope="col">Canary</th><th scope="col">Production</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Index builds from scratch</th><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td></tr>
+          <tr><th scope="row">Shadow comparison</th><td><span class="s na">n/a</span></td><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td></tr>
+          <tr><th scope="row">Rollback rehearsed</th><td><span class="s ok">Pass</span></td><td><span class="s ok">Pass</span></td><td><span class="s idle">Not run</span></td><td><span class="s idle">Not run</span></td></tr>
+          <tr><th scope="row">Non-Latin queries</th><td><span class="s ok">Pass</span></td><td><span class="s bad">Fail → pass</span></td><td><span class="s ok">Pass</span></td><td><span class="s idle">Not run</span></td></tr>
+          <tr><th scope="row">Alert fires on mismatch</th><td><span class="s na">n/a</span></td><td><span class="s ok">Pass</span></td><td><span class="s warn">Wired, not fired</span></td><td><span class="s idle">Not run</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="pair" aria-label="The way back and what comes next">
+    <div class="back">
+      <h2>The way back</h2>
+      <dl>
+        <dt>When</dt><dd>Mismatches over 0.5%, or errors over 0.5% for 10 minutes</dd>
+        <dt>How</dt><dd>Set <code>search.read_index=old</code>; it takes effect within 30 s and changes no data</dd>
+        <dt>Rehearsed</dt><dd>Staging, 25 Nov: back to the old index in 38 s, measured. Not yet rehearsed on canary.</dd>
+      </dl>
+    </div>
+    <div class="back">
+      <h2>What I am watching</h2>
+      <ul class="watch">
+        <li><time>15:00</time><span>Error rate again; if the two timeouts were one workspace's network, it returns to baseline.</span></li>
+        <li><time>16:00</time><span>Rehearse the rollback on canary, so both ends of stage 3 are proven.</span></li>
+        <li><time>09:00</time><span>Tomorrow: the 24 h mark. Then I ask you about stage 4.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <details>
+    <summary>Runbook</summary>
+    <pre># widen or narrow the stage
+swiss-admin flags set search.rollout_percent 10
+
+# go back to the old index at once
+swiss-admin flags set search.read_index old
+
+# where the gate figures come from
+dashboards/search-canary  (panels: mismatch rate, p95, errors)</pre>
+  </details>
+  <p class="foot">Fictional sample. Every percentage on a real page is read from a named source at a stated time; an unrun check stays unrun.</p>
+</main>
+</body>
+</html>

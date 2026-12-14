@@ -366,6 +366,11 @@ export enum Module {
    * @generated from enum value: MODULE_LANE = 20;
    */
   LANE = 20,
+
+  /**
+   * @generated from enum value: MODULE_PROGRESS = 21;
+   */
+  PROGRESS = 21,
 }
 
 /**

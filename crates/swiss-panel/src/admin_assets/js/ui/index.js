@@ -36,7 +36,7 @@ export { isLocalAddress, redacted } from "./redact.js";
 export { dot, heldDot, spinner, tag } from "./status.js";
                                                      
 export { sw } from "./switch.js";
-export { card, emptyNode, failNote, filterInput, inlineForm, note, pageFoot, pager, pane, paneBody, paneHead, resHead, section, split } from "./page.js";
+export { card, emptyNode, failNote, filterInput, inlineForm, note, pageFoot, pager, pane, paneBody, paneHead, reading, resHead, section, split } from "./page.js";
                                                      
 export { kvRow, row, sideRow } from "./row.js";
                                                              
@@ -55,6 +55,11 @@ export { catChip, docHead, pickList, pickRow, pickSelect, refLink, workspace, ws
 export { groupNode } from "./group.js";
                                                             
 export { seg } from "./seg.js";
+export { commitChips, commitWhere, shotStrip, shotThumb, stepCallout, stepMark, stepMeter, stepTrack, stepWord } from "./progress.js";
+export { scrollArea, scrollView } from "./scroll.js";
+                                                  
+                                                                     
+export { openViewer,                                   } from "./viewer.js";
 export { objTab } from "./tab.js";
                                            
                                         
@@ -89,3 +94,4 @@ export { portChip } from "./chip.js";
 export { pickPanel, pickerRow } from "./pick.js";
                                            
 export { checkField, checkGrid, checkRow, editDetail, editLine, editList, editSub, field, form, formActions, formCap, formFold, hint, pair } from "./form.js";
+export { htmlPage, htmlPageContext, retainHtmlPage,                                   } from "./html-page.js";

@@ -28,6 +28,8 @@
  *   wsBar      a strip of controls across a pane (its tools; `rows` a line each), or under it
  *              (`foot`: a count).
  *   wsScroll   the part of a pane that scrolls; `pad` for a reading column (a record, a form).
+ *              `overlay` (here and on wsSide) scrolls under scrollArea's overlay bar instead
+ *              of the browser's, for a page drawn on it from the start.
  *   pickList / pickRow
  *              the list a detail is picked from. A sideRow is one line because its name is the
  *              whole story; a pick row is a record (a note, a message) and earns a second line:
@@ -48,6 +50,7 @@
 import type { AttrMap, HChild } from "../h.js";
 import { h } from "../h.js";
 import { grip } from "./grip.js";
+import { scrollArea } from "./scroll.js";
 import { scaled } from "./ui-scale.js";
 
 /** A wsSide comes with its grip: the reader sets its width (one for every workspace page) or
@@ -59,12 +62,13 @@ export function workspace(side: HTMLElement | null, ...main: HChild[]): HTMLElem
   return h("div", { class: "ws" }, side, edge, h("div", { class: "ws-main" }, ...main));
 }
 
-export function wsSide(o: { cap: string; tools?: HChild[]; id?: string }, ...list: HChild[]): HTMLElement {
+export function wsSide(o: { cap: string; tools?: HChild[]; id?: string; overlay?: boolean }, ...list: HChild[]): HTMLElement {
+  const nav = h("nav", { class: "side-list", role: "listbox", aria: { label: o.cap } }, ...list);
   return h("aside", { class: "ws-side", id: o.id, aria: { label: o.cap } },
     h("div", { class: "ws-side-head" },
       h("span", { class: "sec-cap" }, o.cap),
       o.tools && o.tools.length ? h("span", { class: "sec-tools" }, o.tools) : null),
-    h("nav", { class: "side-list", role: "listbox", aria: { label: o.cap } }, ...list));
+    o.overlay ? scrollArea({}, nav) : nav);
 }
 
 /** The name row (name, sub line, actions), then the nav - a seg of the subject's tabs. */
@@ -121,7 +125,9 @@ export function wsBar(o: { foot?: boolean; id?: string; data?: AttrMap; rows?: H
   return h("div", { class: "ws-bar" + (o.foot ? " foot" : ""), id: o.id, data: o.data }, ...controls);
 }
 
-export function wsScroll(o: { pad?: boolean; id?: string }, ...body: HChild[]): HTMLElement {
+/** `overlay`: the id goes on the scrollArea host, and the padded column scrolls inside it. */
+export function wsScroll(o: { pad?: boolean; id?: string; overlay?: boolean }, ...body: HChild[]): HTMLElement {
+  if (o.overlay) return scrollArea({ id: o.id }, h("div", { class: "ws-scroll" + (o.pad ? " pad" : "") }, ...body));
   return h("div", { class: "ws-scroll" + (o.pad ? " pad" : ""), id: o.id }, ...body);
 }
 
@@ -176,19 +182,22 @@ export function pickSelect(list: HTMLElement, match: (row: HTMLElement) => boole
 
 /** `lede` is the line under the title saying what the page is; `meta` is a run of values (an id,
  *  who, when), drawn with a quiet separator between them. */
-export function docHead(o: { tags?: HChild; title: string; lede?: HChild; meta?: HChild[]; actions?: HChild[] }): HTMLElement {
+export function docHead(o: { tags?: HChild; title: string; lede?: HChild; meta?: HChild[]; actions?: HChild[]; actionsAside?: boolean }): HTMLElement {
   const meta: HChild[] = [];
   for (const m of o.meta || []) {
     if (m == null || m === false || m === "") continue;
     if (meta.length) meta.push(h("span", { class: "doc-sep", aria: { hidden: "true" } }, "·"));
     meta.push(m);
   }
-  return h("header", { class: "doc-head" },
+  const identity: HChild[] = [
     o.tags != null && o.tags !== false ? h("div", { class: "doc-tags" }, o.tags) : null,
-    h("h2", { class: "doc-title" }, o.title),
-    o.lede != null && o.lede !== false && o.lede !== "" ? h("p", { class: "doc-lede" }, o.lede) : null,
+    h("h2", { class: "doc-title" }, o.title)];
+  const actions = o.actions && o.actions.length ? h("div", { class: "doc-acts" }, o.actions) : null;
+  return h("header", { class: "doc-head" },
+    o.actionsAside ? h("div", { class: "doc-top" }, h("div", { class: "doc-identity" }, identity), actions) : identity,
+    o.lede != null && o.lede !== false && o.lede !== "" ? h(typeof o.lede === "string" ? "p" : "div", { class: "doc-lede" }, o.lede) : null,
     meta.length ? h("div", { class: "doc-meta" }, meta) : null,
-    o.actions && o.actions.length ? h("div", { class: "doc-acts" }, o.actions) : null);
+    o.actionsAside ? null : actions);
 }
 
 /** A reference to another record by its name: the caller's data hook says where it goes. */

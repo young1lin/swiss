@@ -18,6 +18,7 @@ enum Module {
   MODULE_LLM = 13;
   MODULE_PANEL = 14;
   MODULE_LANE = 20;
+  MODULE_PROGRESS = 21;
 }
 
 enum Kind {

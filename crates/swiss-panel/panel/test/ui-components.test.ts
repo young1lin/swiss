@@ -26,6 +26,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { h } from "../src/h.js";
+import { htmlPage, htmlPageContext, openViewer } from "../src/ui/index.js";
+import { pageImages } from "../src/ui/html-page.js";
 import { install, tr } from "../src/i18n.js";
 import zh from "../src/locales/zh.js";
 import {
@@ -36,7 +38,7 @@ import {
   anchoredMenu, btn, card, closeMenu, closeSheet, collapseRuns, dayLabel, decodeStrings, dot, emptyNode, failNote, filterInput,
   ACTION_ICON, actionBtn, fmtMs, groupNode, heldDot, iconBtn, iconNode, inlineForm, jsonCodeNode, kvRow, menuOpen, moreBtn, note, openFieldSheet, pageFoot,
   setActionBtn, setActionBusy,
-  objTab, pager, paneBody, paneHead, pickPanel, pickerRow, portChip, popupMenu, resHead, row, section, seg, sheet as sheetFrame, spinner, styleSelect, sw, tag,
+  objTab, pager, paneBody, paneHead, reading, pickPanel, pickerRow, portChip, popupMenu, resHead, row, section, seg, sheet as sheetFrame, spinner, styleSelect, sw, tag,
   relTime, speaker, timeLabel, timeline, timelineMeta, timelineToggle, toTop, transcript, transcriptText, transcriptTurn, toolChip, valueBlock,
 } from "../src/ui/index.js";
 import {
@@ -46,6 +48,7 @@ import {
 import { chatFollow, chatPane, chatQueue, chatStats, copyBtn, copyText, dock, dockShow, grip, gripFold, gripFolded, gripState } from "../src/ui/index.js";
 import { diffFiles, diffNode, tokenCodeNode } from "../src/ui/index.js";
 import { resultTable, resultChart } from "../src/ui/index.js";
+import { flow, scrollArea, scrollView, stepCallout, stepMark, stepMeter, stepTrack, stepWord } from "../src/ui/index.js";
 import type { GraphEdge, GraphEls, GraphGroup, GraphNode, GraphSpec, TimelineItem } from "../src/ui/index.js";
 import { allClassesOf, parseCss } from "./css-rules.js";
 import type { CssDecl } from "./css-rules.js";
@@ -53,6 +56,191 @@ import { drawn, fakeEngine } from "./graph-fake.js";
 import { sheet } from "./styles.js";
 
 afterEach(() => { install("en", null); });
+
+describe("authored HTML documents", () => {
+  it("preserves authored styles and scripts and supplies the panel context", () => {
+    document.documentElement.dataset.theme = "dark";
+    document.documentElement.lang = "zh";
+    const frame = htmlPage('<style>h1{color:coral}</style><h1>Reader outcome</h1><script>window.example=1;</script>', { title: "status.html" });
+    expect(frame.title).toBe("status.html");
+    expect(frame.srcdoc).toContain("h1{color:coral}");
+    expect(frame.srcdoc).toContain("window.example=1;");
+    expect(frame.srcdoc).toContain('data-theme="dark"');
+    expect(frame.srcdoc).toContain('lang="zh"');
+    expect(frame.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    // No bar of the frame's own: it takes width from the document, the text wraps taller, the
+    // carrier sets that height, the bar goes, the text wraps shorter - the two states alternate
+    // every frame and the page twitches under the reader.
+    expect(frame.getAttribute("scrolling")).toBe("no");
+    expect(frame.srcdoc).toContain("scrollbar-width:none");
+    delete document.documentElement.dataset.theme;
+  });
+
+  it("accepts sizing and navigation only from its connected document", () => {
+    const follow = vi.fn();
+    const frame = htmlPage("<p>Current work</p>", { title: "status.html", onLink: follow });
+    document.body.append(frame);
+    const send = (data: unknown, source: MessageEventSource | null = frame.contentWindow): void => {
+      window.dispatchEvent(new MessageEvent("message", { source, data }));
+    };
+    try {
+      send({ type: "swiss.taskPage.resize", height: 321.2 });
+      expect(frame.style.height).toBe("322px");
+      send({ type: "swiss.taskPage.resize", height: Infinity });
+      send({ type: "swiss.taskPage.resize", height: 999 }, window);
+      expect(frame.style.height).toBe("322px");
+      send({ type: "swiss.taskPage.link", href: "javascript:bad()" });
+      send({ type: "swiss.taskPage.link", href: "http://127.0.0.1:4101/?token=${secret://sample}" }, window);
+      expect(follow).not.toHaveBeenCalled();
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+      Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false } });
+      send({ type: "swiss.taskPage.link", href: "http://127.0.0.1:4101/?token=${secret://sample}" });
+      expect(follow).not.toHaveBeenCalled();
+      Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: true } });
+      try { send({ type: "swiss.taskPage.link", href: "http://127.0.0.1:4101/?token=${secret://sample}" }); }
+      finally {
+        if (descriptor) Object.defineProperty(navigator, "userActivation", descriptor);
+        else Reflect.deleteProperty(navigator, "userActivation");
+      }
+      expect(follow).toHaveBeenCalledExactlyOnceWith("http://127.0.0.1:4101/?token=${secret://sample}");
+      const post = vi.spyOn(frame.contentWindow!, "postMessage");
+      htmlPageContext(frame);
+      expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "swiss.taskPage.context" }), "*");
+      post.mockRestore();
+    } finally { frame.remove(); }
+    send({ type: "swiss.taskPage.link", href: "https://example.com" });
+    expect(follow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a task page's images", () => {
+  it("hands the clicked image and the page's others to the viewer, without the ones it refuses", () => {
+    expect(pageImages([{ src: "data:image/webp;base64,AAAA", alt: " A \n shot ", caption: "x" }], 0))
+      .toEqual({ images: [{ src: "data:image/webp;base64,AAAA", alt: "A shot", caption: "x" }], at: 0 });
+    const list = [
+      { src: "javascript:alert(1)", alt: "", caption: "" },
+      { src: location.origin + "/api/progress", alt: "", caption: "" },
+      { src: "https://example.com/a.png", alt: "remote", caption: "" },
+      { src: "data:text/html,<b>", alt: "", caption: "" },
+      { src: "data:image/png;base64,AAAA", alt: "inline", caption: "" },
+    ];
+    expect(pageImages(list, 4)).toEqual({ images: [list[2], list[4]], at: 1 });
+    expect(pageImages(list, 0)).toBeNull();
+    expect(pageImages(list, 1)).toBeNull();
+    expect(pageImages("nope", 0)).toBeNull();
+    expect(pageImages(list, 1.5)).toBeNull();
+  });
+
+  it("opens one only on a click the page's reader made", () => {
+    const seen = vi.fn();
+    const frame = htmlPage("<img src='data:image/png;base64,AAAA' alt='one'>", { title: "page.html", onImage: seen });
+    document.body.append(frame);
+    const data = { type: "swiss.taskPage.image", index: 0, images: [{ src: "data:image/png;base64,AAAA", alt: "one", caption: "" }] };
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+    try {
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data }));
+      expect(seen).not.toHaveBeenCalled();
+      Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: true } });
+      window.dispatchEvent(new MessageEvent("message", { source: window, data }));
+      expect(seen).not.toHaveBeenCalled();
+      window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data }));
+      expect(seen).toHaveBeenCalledExactlyOnceWith(data.images, 0);
+    } finally {
+      if (descriptor) Object.defineProperty(navigator, "userActivation", descriptor);
+      else Reflect.deleteProperty(navigator, "userActivation");
+      frame.remove();
+    }
+  });
+
+  it("gives every page Swiss's theme tokens and base styles under the author's own CSS", () => {
+    const frame = htmlPage("<style>body{background:#fff}</style><p>x</p>", { title: "page.html" });
+    expect(frame.srcdoc).toContain("@layer swiss");
+    expect(frame.srcdoc).toContain("--sw-bg");
+    expect(frame.srcdoc.indexOf("@layer swiss")).toBeLessThan(frame.srcdoc.indexOf("body{background:#fff}"));
+  });
+});
+
+describe("openViewer", () => {
+  it("fills the window, fits the image, zooms from the bar and the keys, walks the others and closes", () => {
+    const props: [object, string][] = [
+      [HTMLElement.prototype, "clientWidth"], [HTMLElement.prototype, "clientHeight"],
+      [HTMLImageElement.prototype, "naturalWidth"], [HTMLImageElement.prototype, "naturalHeight"],
+    ];
+    const saved = props.map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k)] as const);
+    const stub = (o: object, k: string, v: (el: HTMLElement) => number): void => {
+      Object.defineProperty(o, k, { configurable: true, get(this: HTMLElement) { return v(this); } });
+    };
+    stub(HTMLElement.prototype, "clientWidth", (el) => el.classList.contains("viewer-stage") ? 1000 : 0);
+    stub(HTMLElement.prototype, "clientHeight", (el) => el.classList.contains("viewer-stage") ? 800 : 0);
+    stub(HTMLImageElement.prototype, "naturalWidth", () => 2000);
+    stub(HTMLImageElement.prototype, "naturalHeight", () => 1000);
+    const opener = h("button", { type: "button" }, "open");
+    document.body.append(opener);
+    opener.focus();
+    const action = vi.fn();
+    try {
+      openViewer({
+        label: "Shots", at: 0, onAction: action,
+        images: [
+          { src: "data:image/png;base64,AAAA", alt: "one", title: "First", sub: "1.2", caption: "What the first proves", actions: h("button", { type: "button", data: { copy: "x" } }, "Copy") },
+          { src: "data:image/png;base64,BBBB", alt: "two", title: "Second" },
+        ],
+      });
+      const root = document.querySelector<HTMLElement>("body > .viewer[role=dialog][aria-modal=true]")!;
+      const stage = (): HTMLElement => root.querySelector<HTMLElement>(".viewer-stage")!;
+      const img = (): HTMLImageElement => stage().querySelector("img")!;
+      const key = (k: string): void => { stage().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); };
+      const pct = (): string | null => root.querySelector(".viewer-pct")!.textContent;
+      img().dispatchEvent(new Event("load"));
+      expect(pct()).toBe("50%");
+      expect(img().style.transform).toBe("translate(0px, 150px) scale(0.5)");
+      expect(root.querySelector(".viewer-dims")!.textContent).toBe("2000 × 1000 px");
+      root.querySelector<HTMLElement>("[data-vzoom=in]")!.click();
+      expect(pct()).toBe("63%");
+      key("1");
+      expect(pct()).toBe("100%");
+      key("0");
+      expect(pct()).toBe("50%");
+      expect(root.querySelector(".viewer-where")!.textContent).toBe("1.2");
+      expect(root.querySelector(".viewer-count")!.textContent).toBe("1 of 2");
+      key("ArrowRight");
+      expect(root.querySelector(".viewer-title")!.textContent).toBe("Second");
+      expect(root.querySelectorAll(".viewer-stage")).toHaveLength(1);
+      key("ArrowRight");
+      expect(root.querySelector(".viewer-title")!.textContent).toBe("First");
+      const info = root.querySelector<HTMLElement>(".viewer-info")!;
+      const was = info.hidden;
+      key("i");
+      expect(info.hidden).toBe(!was);
+      // A focused button of the bar leaves the letters to the viewer.
+      const bar = root.querySelector<HTMLElement>("[data-vzoom=fit]")!;
+      bar.focus();
+      bar.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true }));
+      expect(info.hidden).toBe(was);
+      bar.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true }));
+      expect(info.hidden).toBe(!was);
+      expect(info.textContent).toContain("What the first proves");
+      info.querySelector<HTMLElement>("[data-copy]")!.click();
+      expect(action).toHaveBeenCalledOnce();
+      // A modal layer: Escape closes it and goes no further.
+      const outside = vi.fn();
+      document.addEventListener("keydown", outside);
+      key("Escape");
+      document.removeEventListener("keydown", outside);
+      expect(outside).not.toHaveBeenCalled();
+      expect(document.querySelector(".viewer")).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      for (const [o, k, d] of saved) {
+        if (d) Object.defineProperty(o, k, d);
+        else Reflect.deleteProperty(o, k);
+      }
+      opener.remove();
+      document.querySelector(".viewer")?.remove();
+    }
+  });
+});
 
 describe("immutable result views (SPEC §data.analysis)", () => {
   it("keeps decimal strings intact, escapes cell content and selects by server row id", () => {
@@ -990,6 +1178,19 @@ describe("ui/workspace", () => {
     expect(wsScroll({ pad: true, id: "d" }).outerHTML).toBe("<div class=\"ws-scroll pad\" id=\"d\"></div>");
   });
 
+  it("overlay: a side list and a reading column scroll under the overlay bar, the list still a listbox", () => {
+    const col = wsScroll({ pad: true, id: "main", overlay: true }, "x");
+    expect(col.className).toBe("os");
+    expect(col.id).toBe("main");
+    expect(col.querySelector(":scope > .os-view > .ws-scroll.pad")?.textContent).toBe("x");
+    expect(col.querySelector(":scope > .os-rail > .os-thumb")).not.toBeNull();
+    const side = wsSide({ cap: "Tasks", overlay: true }, sideRow({ name: "a" }));
+    const list = side.querySelector(":scope > .os > .os-view > nav.side-list") as HTMLElement;
+    expect(list.getAttribute("role")).toBe("listbox");
+    expect(list.children.length).toBe(1);
+    expect(wsSide({ cap: "c" }).querySelector(".os")).toBeNull();
+  });
+
   it("pickRow: an option of two lines; the selected one is the list's one tab stop", () => {
     const a = pickRow({ lead: catChip(1, "decision", { bare: true }), name: "SQLite over redb", meta: "2 hr.", metaTitle: "updated", sub: "why", selected: true, data: { mnote: "m-1" } });
     const b = pickRow({ name: "redb as the store", muted: true, data: { mnote: "m-6" } });
@@ -1029,6 +1230,10 @@ describe("ui/workspace", () => {
   });
 
   it("docHead: tags, the title, the meta values with a quiet separator, the verbs", () => {
+    const beside = docHead({ title: "Task", actionsAside: true, actions: [btn("Copy")] });
+    expect(beside.querySelector(".doc-top .doc-identity .doc-title")?.textContent).toBe("Task");
+    expect(beside.querySelector(".doc-top > .doc-acts")?.textContent).toBe("Copy");
+    expect(kvRow("Next", "Verify", { compact: true }).className).toBe("kv compact");
     const d = docHead({ tags: [tag("t")], title: "SQLite over redb", meta: [h("code", null, "m-1"), null, "", "by codex", "rev 2"], actions: [btn("Edit")] });
     expect(d.tagName).toBe("HEADER");
     expect(Array.from(d.children).map((c) => c.className)).toEqual(["doc-tags", "doc-title", "doc-meta", "doc-acts"]);
@@ -1040,6 +1245,9 @@ describe("ui/workspace", () => {
   });
 
   it("docHead: a lede is the paragraph under the title; an empty one draws nothing", () => {
+    const rich = docHead({ title: "Task", lede: markdownNode("**Parity**\n\n- [x] Checked") });
+    expect(rich.querySelector("div.doc-lede .md strong")?.textContent).toBe("Parity");
+    expect(rich.querySelector("p.doc-lede > div")).toBeNull();
     const d = docHead({ title: "Payments", lede: "Charging and refunds", meta: ["rev 2"] });
     expect(Array.from(d.children).map((c) => c.className)).toEqual(["doc-title", "doc-lede", "doc-meta"]);
     expect(d.querySelector("p.doc-lede")?.textContent).toBe("Charging and refunds");
@@ -1071,6 +1279,17 @@ describe("ui/workspace", () => {
 });
 
 describe("ui/markdown - markdownNode", () => {
+  it("renders nested task lists as labelled read-only checkboxes without interpreting code or HTML", () => {
+    const box = markdownNode('- [x] Accepted\n  - [ ] Pending\n  - [X] Verified\n\n1. [x] Ordered\n\n`[x] literal`\n\n```text\n- [x] code\n```\n\n<input type="checkbox" checked>');
+    const checks = Array.from(box.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    expect(checks).toHaveLength(4);
+    expect(checks.map((c) => c.checked)).toEqual([true, false, true, true]);
+    expect(checks.every((c) => c.disabled && c.closest("label"))).toBe(true);
+    expect(box.querySelector("code")!.textContent).toBe("[x] literal");
+    expect(box.querySelector("pre code")!.textContent).toBe("- [x] code");
+    expect(box.textContent).toContain('<input type="checkbox" checked>');
+  });
+
   const tags = (el: Element): string[] => Array.from(el.children).map((c) => c.tagName.toLowerCase());
   /** markdown-it puts a newline after each block tag; the shape is what the panel relies on. */
   const flat = (el: Element): string => el.innerHTML.replace(/\n/g, "");
@@ -3283,6 +3502,134 @@ describe("SPEC §panel.ui - ui/pick: the entry picker", () => {
   });
 });
 
+describe("SPEC §panel.ui - ui/progress: step marks and the step meter", () => {
+  it("a mark carries its state in data-state and says it aloud; done alone draws the check", () => {
+    for (const st of ["todo", "active", "quiet", "blocked", "skipped", "done"] as const) {
+      const m = stepMark(st);
+      expect(m.className).toBe("sm");
+      expect(m.dataset.state).toBe(st);
+      expect(m.getAttribute("role")).toBe("img");
+      expect(m.getAttribute("aria-label")).toBe(stepWord(st));
+      expect(m.title).toBe(stepWord(st));
+      expect(!!m.querySelector(".ic"), st).toBe(st === "done");
+    }
+  });
+  it("a mark inside a row that already says its state is silent; a given title replaces the word", () => {
+    const quiet = stepMark("active", null);
+    expect(quiet.getAttribute("aria-hidden")).toBe("true");
+    expect(quiet.hasAttribute("title")).toBe(false);
+    expect(quiet.hasAttribute("role")).toBe(false);
+    expect(stepMark("quiet", "No report for 47 minutes").getAttribute("aria-label")).toBe("No report for 47 minutes");
+  });
+  it("the meter is one segment per step in plan order, and its value is a count of steps, skipped ones included", () => {
+    const m = stepMeter([{ state: "done", title: "Read" }, { state: "skipped" }, { state: "active", title: "Build" }, { state: "todo" }]);
+    expect(m.getAttribute("role")).toBe("progressbar");
+    expect(m.getAttribute("aria-valuemin")).toBe("0");
+    expect(m.getAttribute("aria-valuemax")).toBe("4");
+    expect(m.getAttribute("aria-valuenow")).toBe("2");
+    expect(m.getAttribute("aria-valuetext")).toBe(tr("ui.step.meter", { done: "2", n: "4" }));
+    const segs = [...m.querySelectorAll<HTMLElement>(".meter-seg")];
+    expect(segs.map((x) => x.dataset.state)).toEqual(["done", "skipped", "active", "todo"]);
+    expect(segs[2]!.title).toBe(tr("ui.step.segment", { i: "3", name: "Build", state: stepWord("active") }));
+    expect(m.className).toBe("meter");
+  });
+  it("a plan done end to end is finished; compact is the row size; no steps is an empty meter that says so", () => {
+    expect(stepMeter([{ state: "done" }, { state: "skipped" }]).className).toBe("meter finished");
+    expect(stepMeter([{ state: "done" }, { state: "todo" }], { compact: true }).className).toBe("meter compact");
+    const none = stepMeter([]);
+    expect(none.className).toBe("meter empty");
+    expect(none.children.length).toBe(0);
+    expect(none.getAttribute("aria-valuetext")).toBe(tr("ui.step.noPlan"));
+    expect(stepMeter([{ state: "todo" }], { label: "Plan" }).getAttribute("aria-label")).toBe("Plan");
+  });
+  it("a callout is a status: the state on the box, a silent mark, the title, and a sub line only when there is one", () => {
+    const held = stepCallout("blocked", "Which schema?", "codex at step 2");
+    expect(held.getAttribute("role")).toBe("status");
+    expect(held.dataset.state).toBe("blocked");
+    expect(held.querySelector(":scope > .sm")!.getAttribute("aria-hidden")).toBe("true");
+    expect(held.querySelector(".step-call-title")!.textContent).toBe("Which schema?");
+    expect(held.querySelector(".step-call-sub")!.textContent).toBe("codex at step 2");
+    expect(stepCallout("quiet", "No report for 47 min", "").querySelector(".step-call-sub")).toBeNull();
+  });
+  it("a track is the meter, the facts (empty ones dropped), and the callout last", () => {
+    const t = stepTrack([{ state: "done" }, { state: "active" }], ["Step 2 of 2", null, "1 done"], { label: "Plan", call: stepCallout("quiet", "q") });
+    expect(t.className).toBe("step-track");
+    expect([...t.children].map((c) => c.className)).toEqual(["meter", "fl-facts", "step-call"]);
+    expect(t.querySelector(".meter")!.getAttribute("aria-label")).toBe("Plan");
+    expect([...t.querySelectorAll(".fl-fact")].map((f) => f.textContent)).toEqual(["Step 2 of 2", "1 done"]);
+    expect(stepTrack([], []).children.length).toBe(2);
+  });
+  it("a plan step carries its number before the title; a leaf claims no expanded state", () => {
+    const f = flow([{ id: "1", num: "1", title: "Read", leaf: true }, { id: "2", num: "2", title: "Build" }]);
+    const [a, b] = [...f.querySelectorAll<HTMLElement>(".fl-step")];
+    expect(a!.querySelector(".fl-line > .fl-num + .fl-title")!.textContent).toBe("Read");
+    expect(a!.querySelector(".fl-num")!.textContent).toBe("1");
+    expect(a!.classList.contains("leaf")).toBe(true);
+    expect(a!.querySelector(".fl-sum")!.hasAttribute("aria-expanded")).toBe(false);
+    expect(b!.classList.contains("leaf")).toBe(false);
+    expect(b!.querySelector(".fl-sum")!.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("SPEC §panel.ui - ui/scroll: the overlay scroll area", () => {
+  function sized(host: HTMLElement, o: { vh: number; sh: number; rh: number }): HTMLElement {
+    const view = scrollView(host);
+    const rail = host.querySelector<HTMLElement>(".os-rail")!;
+    Object.defineProperty(view, "clientHeight", { configurable: true, get: () => o.vh });
+    Object.defineProperty(view, "scrollHeight", { configurable: true, get: () => o.sh });
+    Object.defineProperty(rail, "clientHeight", { configurable: true, get: () => o.rh });
+    return view;
+  }
+  it("draws the body inside the scrolling view and a hidden rail beside it; scrollView finds the view", () => {
+    const host = scrollArea({ id: "a", label: "Plan" }, h("p", null, "one"));
+    expect(host.className).toBe("os");
+    expect(host.id).toBe("a");
+    const view = scrollView(host);
+    expect(view.className).toBe("os-view");
+    expect(view.getAttribute("role")).toBe("region");
+    expect(view.getAttribute("aria-label")).toBe("Plan");
+    expect(view.textContent).toBe("one");
+    expect(host.querySelector(".os-rail")!.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".os-rail > .os-thumb")).toBeTruthy();
+    const plain = document.createElement("div");
+    expect(scrollView(plain)).toBe(plain);
+  });
+  it("an unnamed area is no landmark; a capped one says so in data-cap", () => {
+    const host = scrollArea({ capped: true }, "x");
+    expect(scrollView(host).hasAttribute("role")).toBe(false);
+    expect(scrollView(host).hasAttribute("aria-label")).toBe(false);
+    expect(host.hasAttribute("data-cap")).toBe(true);
+    expect(scrollArea({}, "x").hasAttribute("data-cap")).toBe(false);
+  });
+  it("a scroll sizes and places the thumb in proportion, flags the scrolling, and lets it fade", () => {
+    vi.useFakeTimers();
+    try {
+      const host = scrollArea({}, "x");
+      const view = sized(host, { vh: 200, sh: 800, rh: 200 });
+      view.scrollTop = 300;
+      view.dispatchEvent(new Event("scroll"));
+      const thumb = host.querySelector<HTMLElement>(".os-thumb")!;
+      expect(thumb.style.height).toBe("50px");
+      expect(thumb.style.transform).toBe("translateY(75px)");
+      expect(host.hasAttribute("data-scrolling")).toBe(true);
+      expect(host.hasAttribute("data-fits")).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(host.hasAttribute("data-scrolling")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("a very long body keeps the thumb a usable length, and content that fits draws no bar", () => {
+    const host = scrollArea({}, "x");
+    const view = sized(host, { vh: 100, sh: 100000, rh: 100 });
+    view.dispatchEvent(new Event("scroll"));
+    expect(host.querySelector<HTMLElement>(".os-thumb")!.style.height).toBe("32px");
+    sized(host, { vh: 300, sh: 300, rh: 300 });
+    view.dispatchEvent(new Event("scroll"));
+    expect(host.hasAttribute("data-fits")).toBe(true);
+  });
+});
+
 describe("SPEC §panel.ui - every class the library draws is styled by base.css or ui.css", () => {
   it("renders every component with every option; no class is left unstyled", () => {
     const tl = timeline([
@@ -3317,6 +3664,9 @@ describe("SPEC §panel.ui - every class the library draws is styled by base.css 
       sheetFrame({ title: "t", sub: "s", body: "b", foot: [h("span", { class: "grow" }), btn("x", { kind: "primary" })] }),
       heldDot("held"),
       portChip("8080", { tone: "up" }), portChip("8080", { tone: "down" }), portChip("8080", { tone: "held" }),
+      ...(["todo", "active", "quiet", "blocked", "skipped", "done"] as const).map((st) => stepMark(st)),
+      stepMeter([{ state: "done" }, { state: "active" }], { compact: true }), stepMeter([{ state: "done" }]), stepMeter([]),
+      scrollArea({ capped: true }, "x"),
       pickerRow("exe", "cc.exe", true), pickPanel("C:\\tmp", "Go", "Up").root,
       objTab({ name: "t", selected: true, icon: "table", data: {}, count: { n: 1, title: "1" }, close: { label: "x", data: {} } }),
       jsonCodeNode(decodeStrings({ k: "s", n: 1, l: null, d: "{\"a\":[true]}" }), true).node,
@@ -3376,4 +3726,15 @@ describe("SPEC §panel.ui - every class the library draws is styled by base.css 
     }
     expect(unstyled).toEqual([]);
   });
+});
+
+// SPEC §panel.ui: document prose and human task titles retain their own reading layout.
+it("keeps a reading measure and multiline plan titles separate from compact tool flows", () => {
+  const title = "Confirm invoice and audit relationships before moving the export to an independently published version";
+  const plan = flow([{ id: "1", title, leaf: true }], { multiline: true });
+  const doc = reading(section({ cap: "Approach" }, plan));
+  expect(doc.className).toBe("reading");
+  expect(plan.className).toBe("fl multiline");
+  expect(plan.querySelector(".fl-title")?.textContent).toBe(title);
+  expect(flow([{ id: "tool", title: "read_file" }]).className).toBe("fl");
 });
