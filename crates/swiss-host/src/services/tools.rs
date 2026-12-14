@@ -320,10 +320,10 @@ impl ToolRegistry {
             return Err(failure("failed", "the router is not bound", None, None));
         };
         let request = filled_request(filled, caller).map_err(|err| failure("failed", err, None, None))?;
-        let response = router
-            .oneshot(request)
-            .await
-            .map_err(|err| failure("failed", err.to_string(), None, None))?;
+        let response = match router.oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
             .await

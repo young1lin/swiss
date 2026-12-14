@@ -55,6 +55,12 @@ ignore = [
     # crafted pair could only read that same admin's own process back to that same admin. The
     # ignore goes away with the first sqlx that carries libsqlite3-sys >= 0.39.
     { id = "RUSTSEC-2026-0459", reason = "no fixed sqlx release carries libsqlite3-sys 0.39; swiss opens only its own or the admin's chosen SQLite files on the loopback host" },
+
+    # RUSTSEC-2026-0543, `chrono` is unmaintained; no upstream drop-in exists yet. Pulled
+    # transitively by sqlx 0.9, rmcp 3.9, schemars 1.2 and russh 0.65 as well as swiss-host
+    # and swiss-plugins. This ignore goes away once those crates and swiss finish moving to
+    # time/jiff.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained advisory with no upstream replacement yet in sqlx 0.9, rmcp 3.9 and russh 0.65" },
 ]
 
 [licenses]
