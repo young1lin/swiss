@@ -458,6 +458,41 @@ pub fn dpapi_protect(_blob: &[u8]) -> Result<Vec<u8>, String> {
     Err("DPAPI is a Windows-only key source".into())
 }
 
+/// One line from the console with echo off. An empty line declines the request.
+pub fn read_hidden_line(prompt: &str) -> std::io::Result<Option<String>> {
+    use std::io::{BufRead, Error, IsTerminal, Write};
+    use std::os::fd::AsRawFd;
+    let mut file = std::fs::OpenOptions::new().read(true).open("/dev/tty")?;
+    if !file.is_terminal() {
+        return Err(Error::other("no console is available"));
+    }
+    let fd = file.as_raw_fd();
+    unsafe {
+        let mut saved: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(fd, &mut saved) != 0 {
+            return Err(Error::last_os_error());
+        }
+        let mut hidden = saved;
+        hidden.c_lflag &= !libc::ECHO;
+        if libc::tcsetattr(fd, libc::TCSANOW, &hidden) != 0 {
+            return Err(Error::last_os_error());
+        }
+        let mut line = String::new();
+        let read = (|| {
+            write!(std::io::stderr(), "{prompt}")?;
+            std::io::stderr().flush()?;
+            std::io::BufReader::new(&mut file).read_line(&mut line)
+        })();
+        let restored = libc::tcsetattr(fd, libc::TCSANOW, &saved);
+        read?;
+        if restored != 0 {
+            return Err(Error::last_os_error());
+        }
+        let line = line.trim();
+        Ok((!line.is_empty()).then(|| line.to_owned()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

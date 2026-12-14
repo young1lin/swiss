@@ -63,6 +63,9 @@ import { heldDot } from "./status.js";
                                                                                                     
                                                                          
                     
+                                                                                               
+                                                                                               
+                 
               
  
 
@@ -78,6 +81,11 @@ import { heldDot } from "./status.js";
                                                                                                
                                                                              
                   
+                                                                                            
+                    
+                                                                                                 
+                                                             
+                       
  
 
 let open = false;
@@ -134,7 +142,9 @@ function menuRows(items            )                {
     const b = h("button", {
       type: "button", class: [it.pick ? "pick" : "", it.on ? "on" : "", it.danger ? "danger" : ""].filter(Boolean).join(" ") || undefined,
       title: it.title, disabled: it.disabled,
-    }, it.icon ? iconNode(it.icon) : null, it.label, it.affordance ? iconNode(it.affordance) : null, it.dot ? heldDot(null) : null);
+    }, it.icon ? iconNode(it.icon) : null, it.value ? h("span", { class: "menu-label" }, it.label) : it.label,
+    it.value ? h("span", { class: "menu-value" }, it.value) : null,
+    it.affordance ? iconNode(it.affordance) : null, it.dot ? heldDot(null) : null);
     b.onclick = (ev) => { ev.stopPropagation(); closeMenu(); if (!b.disabled) it.fn(); };
     return b;
   });
@@ -180,7 +190,7 @@ function findNode(cls        , items            , placeholder        )          
  *  items, Escape closes. It used to guard every DOM call (and menuNode used createElement, not
  *  h()) for four suites that drove popupMenu on hand-rolled micro-DOMs; three moved to
  *  happy-dom and the fourth's stub grew the calls (SPEC §panel.pages), so the guards are gone. */
-function wireMenu(node             )       {
+function wireMenu(node             , back             )       {
   open = true;
   node.setAttribute("role", "menu");
   const all = Array.from(node.querySelectorAll                   ("button")).filter((b) => !b.disabled);
@@ -211,9 +221,10 @@ function wireMenu(node             )       {
     } else if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
-      const back = returnFocus;
+      if (back) { closeMenu(); back(); return; }
+      const to = returnFocus;
       closeMenu();
-      if (back?.isConnected) back.focus();
+      if (to?.isConnected) to.focus();
     } else if (find && ev.target === find && ev.key === "Enter") {
       ev.preventDefault();
       ev.stopPropagation();
@@ -244,7 +255,7 @@ function closeOnScroll()       {
 
 function popupMenu(anchor                                                               , items            , o           = {})       {
   closeMenu();
-  returnFocus = document.activeElement                      ;
+  returnFocus = o.opener || document.activeElement                      ;
   closeOnScroll();
   const node = o.filter ? findNode("menu float", items, o.filter) : menuNode("menu float", items);
   document.body.appendChild(node);
@@ -266,7 +277,7 @@ function popupMenu(anchor                                                       
   node.style.left = pos.left + "px";
   // Below the button, unless that would run off the bottom — then above it.
   node.style.top = pos.top + "px";
-  wireMenu(node);
+  wireMenu(node, o.back);
 }
 
 /** A menu owned by a page head, right-aligned to it and clamped to the viewport.

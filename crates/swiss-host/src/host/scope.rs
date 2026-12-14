@@ -21,8 +21,10 @@
 //! for background work.
 
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use crate::services::tools::{ToolHandler, ToolRegistry};
 
 /// How long shutdown waits for each tracked task before aborting it. A task that misses this
 /// window ignored the cancel signal — the abort is the host's promise that stop terminates,
@@ -35,6 +37,10 @@ pub struct PluginScope {
     /// `cancel_signal()` receiver and exit; no second cancellation mechanism is invented.
     cancel: tokio::sync::watch::Sender<bool>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The process registry, when the host has one. Handler tools register into it and
+    /// leave at shutdown (SPEC §host.tools).
+    tools: Option<Arc<ToolRegistry>>,
+    handlers: Vec<String>,
 }
 
 impl PluginScope {
@@ -44,7 +50,28 @@ impl PluginScope {
             plugin_id: plugin_id.to_string(),
             cancel,
             tasks: Mutex::new(Vec::new()),
+            tools: None,
+            handlers: Vec::new(),
         }
+    }
+
+    /// Attach the process registry before `start`, so the instance can register handlers.
+    pub fn set_tools(&mut self, tools: Arc<ToolRegistry>) {
+        self.tools = Some(tools);
+    }
+
+    /// Register the handler for a declared handler tool. The host drops it when this
+    /// scope shuts down, which is the plugin's stop.
+    pub fn tool(&mut self, name: &str, handler: ToolHandler) -> Result<(), String> {
+        let Some(tools) = &self.tools else {
+            return Err(format!(
+                "plugin {} has no tool registry to register {name}",
+                self.plugin_id
+            ));
+        };
+        tools.set_handler(&self.plugin_id, name, handler)?;
+        self.handlers.push(name.to_string());
+        Ok(())
     }
 
     pub fn plugin_id(&self) -> &str {
@@ -74,6 +101,9 @@ impl PluginScope {
     /// Cancel, wait out the grace, and abort whatever is left. Consumes the scope: after
     /// this, nothing the plugin spawned through it can still be polled.
     pub async fn shutdown(self) {
+        if let Some(tools) = &self.tools {
+            tools.drop_handlers(&self.handlers);
+        }
         let _ = self.cancel.send(true);
         let handles = self
             .tasks

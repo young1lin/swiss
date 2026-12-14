@@ -654,10 +654,11 @@ describe("ui/page", () => {
     const rule = rules.find((r) => !r.at && r.selectors.includes(".two > .fld + .fld"));
     expect(rule?.decls.find((d) => d.prop === "margin-top")?.value).toBe("0");
     // ...and a pair is two columns wherever it sits, not only under .form or .sheet-body > (the
-    // Add sheet's generated pairs are one div deeper and stacked).
+    // Add sheet's generated pairs are one div deeper and stacked), two equal halves whatever
+    // they hold (a bare 1fr let a long select squeeze its pair to a word wide).
     const grid = rules.find((r) => !r.at && r.selectors.length === 1 && r.selectors[0] === ".two");
     expect(grid?.decls.find((d) => d.prop === "display")?.value).toBe("grid");
-    expect(grid?.decls.find((d) => d.prop === "grid-template-columns")?.value).toBe("1fr 1fr");
+    expect(grid?.decls.find((d) => d.prop === "grid-template-columns")?.value).toBe("repeat(2, minmax(0, 1fr))");
     // Stacked in a plain container, fields and pairs are a grid step apart; in a grid the gap does it.
     const css = sheet("ui.css");
     expect(css).toMatch(/:is\(\.fld, \.two\) \+ :is\(\.fld, \.two\) \{ margin-top: var\(--s3\); \}/);
@@ -2885,6 +2886,8 @@ describe("ui/chat-stats - chatStats", () => {
     expect(activity.querySelector("use")!.getAttribute("href")).toBe("#i-gauge");
     const sep = activity.querySelector(".chat-stat-label > .chat-stat-sep")!;
     expect([sep.textContent, sep.getAttribute("aria-hidden")]).toEqual(["·", "true"]);
+    // The second reading has its own span: a narrow pane drops it (ui.css), the title keeps it.
+    expect(activity.querySelector(".chat-stat-label > .chat-stat-second")!.textContent).toBe("106 tok/s");
     const tokens = s.node.querySelector<HTMLButtonElement>("button.chat-stat[data-stat=tokens]")!;
     expect(tokens.getAttribute("aria-label")).toBe("45.4K tok · Cache hit 87%");
     expect(tokens.querySelector("use")!.getAttribute("href")).toBe("#i-database");
@@ -3026,6 +3029,38 @@ describe("ui/chat-stats - chatStats", () => {
     ring.click();
     expect(pop.hidden).toBe(true);
     s.node.remove();
+  });
+
+  it("a caller that compacts gets Compact conversation in the context card: off until compactable, a click closes the card and compacts", () => {
+    let compacted = 0;
+    const s = chatStats({ id: "st3", compact: () => { compacted++; } });
+    document.body.appendChild(s.node);
+    s.set(USAGE);
+    const ring = s.node.querySelector<HTMLButtonElement>("button.chat-ctx")!;
+    const pop = s.node.querySelector<HTMLElement>(".chat-pop")!;
+    ring.click();
+    const act = (): HTMLButtonElement => pop.querySelector<HTMLButtonElement>("button.chat-pop-act[data-compact]")!;
+    expect(text(act())).toBe("Compact conversation");
+    expect(act().title).toContain("/compact");
+    expect(act().disabled, "off until the caller says it can run").toBe(true);
+    act().click();
+    expect(compacted).toBe(0);
+    // The open card follows the caller's word.
+    s.compactable(true);
+    expect(act().disabled).toBe(false);
+    act().click();
+    expect(compacted).toBe(1);
+    expect(pop.hidden, "the card closes as the compaction starts").toBe(true);
+    // The other cards carry no action, and a caller that never compacts has none.
+    s.node.querySelector<HTMLButtonElement>("[data-stat=tokens]")!.click();
+    expect(pop.querySelector("[data-compact]")).toBeNull();
+    s.node.remove();
+    const plain = chatStats({ id: "st4" });
+    document.body.appendChild(plain.node);
+    plain.set(USAGE);
+    plain.node.querySelector<HTMLButtonElement>("button.chat-ctx")!.click();
+    expect(plain.node.querySelector("[data-compact]")).toBeNull();
+    plain.node.remove();
   });
 
   it("chatPane({stats}) sets the line under the actions; in Chinese the counts and the cards read as such", () => {

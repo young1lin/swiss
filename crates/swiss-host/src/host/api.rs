@@ -27,7 +27,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
@@ -47,7 +48,7 @@ const MCP_ID: &str = "mcp";
 
 /// The prefixes the HOST serves itself. A plugin that claimed one would shadow the very
 /// surface that enables it again, so registration refuses them (see `PluginHost::register`).
-pub const HOST_ROUTES: &[&str] = &["/api/plugins"];
+pub const HOST_ROUTES: &[&str] = &["/api/plugins", "/api/tools"];
 
 /// Every prefix a plugin may NOT claim: the management surface above plus the shared
 /// execution surface (`/api/actions`, `/api/runs`), which is host-owned for the same reason —
@@ -67,7 +68,50 @@ pub fn mount(host: Arc<PluginHost>) -> Router {
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
         .route("/api/plugins/{id}/config", get(get_config).put(put_config))
+        .route("/api/tools", get(tools_list))
+        .route("/api/tools/{name}/call", post(tools_call))
         .with_state(host)
+}
+
+/// `{tools: [...]}` for every declaration in this build (SPEC §host.tools). 503 when the
+/// composition built a host and never attached the registry — production always attaches it.
+async fn tools_list(State(host): State<Arc<PluginHost>>) -> Response {
+    let Some(tools) = host.tools() else {
+        return admin_error(StatusCode::SERVICE_UNAVAILABLE, "the tool registry is not running");
+    };
+    admin_json(StatusCode::OK, json!({ "tools": tools.list() }))
+}
+
+/// One call. 200 carries the tool answer, including a failed tool. 400 is only a body that
+/// is not `{args, actor?}` — the caller holds the admin session, and this route does not
+/// ask for approval (SPEC §host.tools).
+async fn tools_call(
+    State(host): State<Arc<PluginHost>>,
+    Path(name): Path<String>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(_) => return admin_error(StatusCode::BAD_REQUEST, "the body is {args, actor?}"),
+    };
+    let Some(obj) = body.as_object() else {
+        return admin_error(StatusCode::BAD_REQUEST, "the body is {args, actor?}");
+    };
+    if obj.len() > 2 || obj.keys().any(|key| key != "args" && key != "actor") {
+        return admin_error(StatusCode::BAD_REQUEST, "the body is {args, actor?}");
+    }
+    let Some(args) = obj.get("args").filter(|value| value.is_object()) else {
+        return admin_error(StatusCode::BAD_REQUEST, "the body is {args, actor?}");
+    };
+    let actor = match obj.get("actor") {
+        None => "api",
+        Some(Value::String(actor)) if !actor.is_empty() => actor.as_str(),
+        Some(_) => return admin_error(StatusCode::BAD_REQUEST, "actor is a non-empty string"),
+    };
+    let Some(tools) = host.tools() else {
+        return admin_error(StatusCode::SERVICE_UNAVAILABLE, "the tool registry is not running");
+    };
+    admin_json(StatusCode::OK, tools.call(&name, args, actor, None).await)
 }
 
 /// The boundary middleware. Applied over every merged tree next to the loopback guard; it

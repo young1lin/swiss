@@ -73,8 +73,9 @@ v1 job shape) come from the process plugin.
   than the window reads the oldest kept bytes with `truncated: true`. The 32 most recent
   finished runs stay in memory; durable history belongs to the producing plugin (§remote.history,
   §jobs.runlog).
-- **`actor`** — who asked: `cli:<user>@<host>` (self-declared over loopback), `mcp:<token
-  label>`, `panel`, `jobs`, or `api` when omitted. The audit trail's who column.
+- **`actor`** — who asked: `cli` (the command line; a login name is not part of it), `mcp:<token
+  label>`, `panel`, `jobs`, `assistant:<run id>` when the assistant submitted the run
+  (§host.tools), or `api` when omitted. The audit trail's who column.
 - **Run events** (HOST.RUNS, §bus.registry). The coordinator publishes `RunChanged` for each
   state a run enters, while it still holds its bookkeeping lock, so one run's events leave in
   the order its states were committed: **queued** (a submission that waits), **running** (a

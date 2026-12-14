@@ -50,9 +50,9 @@ pub use windows::{
     ancestor_env, descendant_pids, detach_command, detach_command_without_breakaway, dpapi_protect,
     dpapi_unprotect, expand_env, keep_std_handles_from_children, machine_id, machine_path_read,
     parent_process, pid_alive, process_created_at, process_name, process_tree_working_set,
-    process_working_set, run_entry_read, run_entry_remove, run_entry_write, self_private_bytes,
-    self_working_set, tcp_listener_pid, tcp_listeners, tree_kill, user_path_read,
-    user_path_write,
+    process_working_set, read_hidden_line, run_entry_read, run_entry_remove, run_entry_write,
+    self_private_bytes, self_working_set, tcp_listener_pid, tcp_listeners, tree_kill,
+    user_path_read, user_path_write,
 };
 
 #[cfg(not(windows))]
@@ -61,8 +61,8 @@ mod unix;
 pub use unix::{
     ancestor_env, descendant_pids, detach_command, dpapi_protect, dpapi_unprotect, keep_std_handles_from_children,
     kill_process_group, machine_id, parent_process, pid_alive, process_created_at, process_name,
-    process_tree_working_set, process_working_set, self_private_bytes, self_working_set,
-    tcp_listeners, tree_kill,
+    process_tree_working_set, process_working_set, read_hidden_line, self_private_bytes,
+    self_working_set, tcp_listeners, tree_kill,
 };
 
 /// The process that spawned THIS one, as far as the platform can say without a subprocess:

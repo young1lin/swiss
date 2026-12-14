@@ -107,6 +107,12 @@ export function flow(items                                      , o           = 
   return h("div", { class: "fl" }, items.map((it) => (it == null ? null : it instanceof HTMLElement ? it : stepNode(it, o))));
 }
 
+/** A flow nested under one step's line, set in to that step's title: the steps another agent
+ *  took inside it (the db agent's under data_ask). `data` marks the holder for its page. */
+export function flowNest(data         , ...body          )              {
+  return h("div", { class: "fl-nest", data }, ...body);
+}
+
 /** What the work said between two steps - a model's words - at the title's indent. */
 export function flowProse(...body          )              {
   return h("div", { class: "fl-prose" }, ...body);

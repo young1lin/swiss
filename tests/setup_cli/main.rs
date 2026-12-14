@@ -218,6 +218,7 @@ async fn compose(raw: Value, start: bool, llm: bool, remote: bool) -> Gateway {
     let _ = ctx.catalog.set(services.catalog.clone());
     let process_state = swiss_process::api::ProcessState::new();
     let mut host = PluginHost::new(config_store);
+    host.set_tools(services.tools.clone());
     let deps = builtin::BuiltinDeps {
         registry: registry.clone(),
         managed,
@@ -691,6 +692,103 @@ async fn apply_twice_is_all_unchanged_and_writes_nothing() {
         "{:?}",
         gw.writes()
     );
+}
+
+// The assistant keeps a plan across two calls, while the panel can edit the same definition.
+#[tokio::test]
+async fn assistant_config_plan_keeps_the_http_definition_it_was_approved_against() {
+    let gw = gateway().await;
+    let url = |part: &str| format!("http://127.0.0.1:{}/{part}", gw.port);
+    let def = |part: &str| json!({ "type": "http", "url": url(part) });
+    let (status, added) = gw_write(gw.port, reqwest::Method::POST, "/api/mcps",
+        json!({ "name": "web", "type": "http", "url": url("original"), "start": false })).await;
+    assert_eq!(status, 201, "{added}");
+    let plan = swiss::config_tools::swiss_config_plan_handler(gw.port);
+    let apply = swiss::config_tools::swiss_config_apply_handler(gw.port);
+    let planned = plan(json!({ "fragment": { "mcps": { "web": def("planned") } } }), "assistant".into())
+        .await.expect("the edit is plannable");
+    let (status, edit) = gw_write(gw.port, reqwest::Method::PUT, "/api/mcps/web", def("human")).await;
+    assert_eq!(status, 200, "{edit}");
+    let result = apply(json!({ "planId": planned["planId"] }), "assistant".into()).await;
+    let (_, current) = gw_get(gw.port, "/api/mcps/web/details").await;
+    assert_eq!(current["config"]["url"], url("human"), "the newer edit must survive, tool answered {result:?}");
+    let refused = result.expect_err("the assistant must ask for a new plan");
+    assert_eq!(refused["code"], "refused", "{refused}");
+}
+
+// Setup can store some items while another needs a human. Automation reads the tool's outer status.
+#[tokio::test]
+async fn assistant_config_apply_reports_incomplete_items_as_a_tool_failure() {
+    let gw = gateway().await;
+    let plan = swiss::config_tools::swiss_config_plan_handler(gw.port);
+    let apply = swiss::config_tools::swiss_config_apply_handler(gw.port);
+    let planned = plan(json!({ "fragment": { "mcps": {
+        "fine": { "type": "echo" }, "design": { "type": "figma" }
+    } } }), "assistant".into()).await.expect("a valid plan");
+    let outcome = apply(json!({ "planId": planned["planId"] }), "assistant".into()).await;
+    let failure = outcome.expect_err("a pending OAuth sign-in is an incomplete apply");
+    assert_eq!(failure["ok"], false, "{failure}");
+    assert_eq!(item(&failure["result"], "mcp", "design")["status"], "needs-input", "{failure}");
+    assert_eq!(item(&failure["result"], "mcp", "fine")["status"], "created", "{failure}");
+    assert!(gw.registry.has("fine"), "other items that were successfully stored stay stored");
+}
+
+#[tokio::test]
+async fn assistant_config_plugin_guard_merges_siblings_and_refuses_a_changed_field_on_retry() {
+    let gw = gateway().await;
+    let plan = swiss::config_tools::swiss_config_plan_handler(gw.port);
+    let apply = swiss::config_tools::swiss_config_apply_handler(gw.port);
+    let planned = plan(json!({ "fragment": { "plugins": { "jobs": { "config": {
+        "definitions": { "mine": a_job("nosuchprogram") }
+    } } } } }), "assistant".into()).await.expect("a valid job patch");
+    let host = gw.host.clone();
+    gw.before_next("/api/plugins/jobs/config", move || {
+        let row = json!({ "maxConcurrentRuns": 9, "definitions": { "theirs": a_job("nosuchprogram") } });
+        host.store().update_plugin("jobs", host.revision(), row).expect("a concurrent sibling edit");
+    });
+    let result = apply(json!({ "planId": planned["planId"] }), "assistant".into()).await.expect("disjoint job definitions merge");
+    assert_eq!(item(&result, "plugin", "jobs")["status"], "updated", "{result}");
+    let row = gw.host.store().plugin_config("jobs");
+    assert!(row["definitions"]["mine"].is_object() && row["definitions"]["theirs"].is_object(), "{row}");
+    let planned = plan(json!({ "fragment": { "plugins": { "jobs": { "config": { "maxConcurrentRuns": 8 } } } } }),
+        "assistant".into()).await.expect("a valid limit");
+    let host = gw.host.clone();
+    gw.before_next("/api/plugins/jobs/config", move || {
+        let mut row = host.store().plugin_config("jobs");
+        row["maxConcurrentRuns"] = json!(3);
+        host.store().update_plugin("jobs", host.revision(), row).expect("a concurrent limit edit");
+    });
+    let failure = apply(json!({ "planId": planned["planId"] }), "assistant".into()).await.expect_err("the limit was edited");
+    assert_eq!(failure["code"], "refused", "{failure}");
+    assert_eq!(item(&failure["result"], "plugin", "jobs")["status"], "failed", "{failure}");
+    assert_eq!(gw.host.store().plugin_config("jobs")["maxConcurrentRuns"], 3);
+}
+
+#[tokio::test]
+async fn assistant_config_tunnel_guard_requires_a_unique_name_at_the_write() {
+    let gw = gateway().await;
+    let body = json!({ "name": "jump", "host": "127.0.0.1", "username": "u", "authType": "key", "keyPath": "~/.ssh/id_test" });
+    let collection = "/api/tunnels/connections";
+    let (status, added) = gw_write(gw.port, reqwest::Method::POST, collection, body.clone()).await;
+    assert_eq!(status, 201, "{added}");
+    let original = added["connection"]["id"].as_str().expect("a connection id");
+    let (_, plain) = gw_get(gw.port, "/api/tunnels").await;
+    assert!(plain["connections"][0].get("configVersion").is_none());
+    let (_, rows) = gw_get(gw.port, "/api/tunnels?forPlan=1").await;
+    let version = rows["connections"][0]["configVersion"].as_str().expect("an opaque connection version");
+    let guarded = format!("{collection}/{original}?ifConfig={version}");
+    assert_eq!(gw_write(gw.port, reqwest::Method::PUT, &guarded, body.clone()).await.0, 200);
+    let mut duplicate = body.clone();
+    duplicate["host"] = json!("localhost");
+    assert_eq!(gw_write(gw.port, reqwest::Method::POST, collection, duplicate.clone()).await.0, 201);
+    let (status, failure) = gw_write(gw.port, reqwest::Method::PUT, &guarded, duplicate.clone()).await;
+    assert_eq!(status, 409, "{failure}");
+    let (status, failure) = gw_write(gw.port, reqwest::Method::POST, &format!("{collection}?ifConfig=absent"), duplicate).await;
+    assert_eq!(status, 409, "{failure}");
+    let (_, rows) = gw_get(gw.port, "/api/tunnels").await;
+    let saved = rows["connections"].as_array().expect("connection rows");
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved.iter().find(|row| row["id"] == original).expect("original connection")["host"], body["host"]);
 }
 
 // SPEC §host.setup: an item is keyed by name, and only the one that differs is written.

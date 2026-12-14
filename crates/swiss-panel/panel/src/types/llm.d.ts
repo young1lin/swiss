@@ -19,7 +19,8 @@
  * `${secret://name}` / `${ENV}` references the row holds. */
 
 export type LlmStyle = "openai" | "anthropic";
-export type LlmRuntime = "builtin" | "chat" | "claude" | "pi" | "db";
+export type LlmRuntime = "builtin" | "chat" | "claude" | "pi" | "db" | "swiss-assistant";
+
 export type LlmProtocol = "grpc" | "http/protobuf" | "http/json";
 export type LlmModelKind = "chat" | "embedding";
 
@@ -96,6 +97,8 @@ export interface LlmAgentEntry {
   systemPrompt?: string;
   /** Unset takes every tool a task offers; `[]` none. */
   tools?: string[];
+  /** swiss-assistant: the effects that run without asking; only "operate" is taken. */
+  autoApprove?: string[];
 }
 
 /** The `telemetry` block: agent runs as OTLP logs in Claude Code's event vocabulary. */
@@ -170,6 +173,8 @@ export interface LlmAgentRow {
   /** The agent's list (null: every tool offered) and what it leaves of the catalog. */
   tools: string[] | null;
   toolsInForce: string[];
+  /** swiss-assistant only. */
+  autoApprove?: string[];
 }
 
 /** One tool of a runtime's catalog. */

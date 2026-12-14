@@ -34,6 +34,8 @@ and Secrets (1002), `pluginId: "host"`, shown as the Settings plugin. The built-
 | `remote-runs` | remote | Runs | 76 | page |
 | `system`, `plugins`, `secrets` | host | System, Plugins, Secrets | 1000–1002 | page |
 
+- **The assistant is not a page.** The shell mounts it once (`main.ts mountAssistant`), outside
+  the page registry, over every page (§panel.assistant).
 - **Grouping** (`page-core.ts groupPages`): one group per plugin; a group sorts by the
   **smallest** order among its pages, pages sort by order inside it, ties keep registration
   order. A plugin that is disabled, failed, waiting for a dependency or not built keeps its
@@ -226,6 +228,8 @@ Code blocks take their colours from a scheme of their own under `:root[data-code
    name states the verb in motion ("Stopping…"), never a bare ellipsis; when the request fails
    it restores the verb with its own words and tone. A state flip patches the same node
    (`setIconBtn` / `setActionBtn`) — a repaint through `textContent` would drop the sprite.
+   Every icon a module names in place (`icon:`, `iconBtn`, `iconNode`, a flow step's `lead:`)
+   is a `<symbol>` in the shell's sprite (`admin-icons`): a name it lacks draws nothing.
 8. **One persistent glyph per container header, and the whole header drags**: `+` always
    visible (dimmed), `⋯` on hover/focus; its buttons cancel the drag at `dragstart`.
 9. **Icons are the sprite**: Lucide-style, 24 viewBox, 1.5 stroke, `currentColor`, hand-written
@@ -468,10 +472,10 @@ literal.
     the panel. The queue holds the rows and says what the reader did (`onDelete`,
     `onEdited`); the page owns the sending: one row per turn after a clean answer, in order,
     `remove` when the loop read one or it went, `steer(id, false)` when the answer ended
-    before reading it. The page's words box reads *Enter queues · Ctrl+Enter steers every
-    queued message now* while an answer streams.
-  - **What the conversation spent reads under the box** (`chatStats({id, note})` →
-    `{node, set(usage | null)}`), dsh's: one quiet line centred under the box in the label's
+    before reading it. The page's words box reads *Enter queues · Ctrl+Enter steers them in
+    now* while an answer streams.
+  - **What the conversation spent reads under the box** (`chatStats({id, note, compact?})` →
+    `{node, set(usage | null), compactable(on)}`), dsh's: one quiet line centred under the box in the label's
     size and ink, three pills. The first counts the turns the reader took, the steps the
     model ran across them and its output speed (*2 turns 5 steps · 78 tok/s*, the gauge
     icon) and opens **Session statistics**: the counts in its title, then LLM time, Tool
@@ -485,7 +489,10 @@ literal.
     is a ring that fills as the next request nears the agent's budget, its percent beside it
     - accent, amber from 75 %, red from 90 % - and opens the context: the used and the limit
     in its title (*124K / 256K*), a bar of what fills it, a row each for the system prompt,
-    the tool definitions and the messages, the caller's `note` under them. One card shows at
+    the tool definitions and the messages, the caller's `note` under them, and for a caller
+    that passes `compact` one action, *Compact conversation* (`.chat-pop-act`, its title
+    saying `/compact` in the box also takes what to keep), off until `compactable(true)`; its
+    click closes the card, then calls `compact`. One card shows at
     a time, centred above its pill inside the line (`role=dialog`, the pills
     `aria-haspopup=dialog` and `aria-expanded`); a pill's click opens or closes its own,
     another pill's swaps it. Escape closes it without reaching the page (the focus back on
@@ -522,6 +529,21 @@ literal.
   maximized bottom is a look, not a layout, and is not kept. `dockShow(key, which)` lets the
   page bring a pane back (a run answering into folded results). A hidden top pane takes the bar
   with it. A change ends with a window `resize`.
+- **A window over every page floats** (`floatDock({key, id, icon, label, body, size, min,
+  onToggle})` → `{button, win, open, close, toggle, isOpen, place}`): the assistant's
+  (§panel.assistant). A round button, 44 px at 100 % (§panel.scale), at a side edge of the
+  viewport, and the window it opens beside it. A press that moves less than 4 px is a click
+  that opens or folds the window; past that it drags the button (pointer capture), and the
+  release snaps it to the nearer side, its height kept as a share of the viewport's and clamped
+  into it on every resize. The window opens beside the button, `size` px at 100 % before the
+  reader resizes it (between `min` and 90 % of the viewport): its inner side, the one toward
+  the page, sets the width, its top the height, and the corner between them both, each grip
+  lined in the accent under the pointer and while held; under
+  600 px of width it is a bottom sheet across the width. Esc inside it closes a menu it opened,
+  else folds it and puts the focus on the button. The side, the height share, the size and the
+  open state are remembered under `key` (every access in try/catch: with no storage it sits at
+  its default). It stands above the page and below menus, sheets and modals. The caller owns
+  what is inside and when the button shows.
 
 **The vocabulary.** Specs and class names use these words; a design that needs another adds it
 to the library first.
@@ -542,14 +564,15 @@ to the library first.
 | fact chip | `portChip(port, {tone, title})` — a port the machine holds (up), a promise unkept (down) or a quiet declared-only one (held: no tone class) | `.pchip` |
 | entry picker | `pickPanel(pathPlaceholder, goLabel, upLabel)` + `pickRow(kind, name, mono)` — the inline file browser a field opens under itself; its root is `.dirpick`, NEVER `.pick` (the styled select's option rows own that name) | `.dirpick*` |
 | controls | `sw(on, label)`, `btn(label, {kind, icon})`, `iconBtn`, `moreBtn`, and the action table `ui/action.ts` — `actionBtn(verb, label)` / `setActionBtn` / `setActionBusy` / `ACTION_ICON` — one glyph per verb (rule 7, every verb a page may name); the stop square is the one coloured action (rule 2: `--red` while pressable, grey when disabled, `data-tone="stop"`); native `<select>` styled by `initSelects` | `.sw`, `.btn`, `.btn.icon[data-tone="stop"]`, `.dd*` |
-| layers | `popupMenu(anchor, items, {filter})` - with `filter` (the placeholder) a find box over rows that scroll under it: typing narrows them, the arrows walk the box and the rows left, Enter runs the first, "Nothing matches" when none do - `anchoredMenu(host, items)`, `sheet({title, sub, body, foot})` + `showSheet`, `stackSheet`, `openFieldSheet(spec)` | `.menu`, `.menu.find`, `.menu-filter`, `.menu-rows`, `.sheet*`, `.backdrop` |
+| layers | `popupMenu(anchor, items, {filter, back, opener})` - with `filter` (the placeholder) a find box over rows that scroll under it: typing narrows them, the arrows walk the box and the rows left, Enter runs the first, "Nothing matches" when none do; `back` for a list opened from another menu's row, which Escape reopens instead of closing; `opener` where the last Escape returns the focus; a row's `value` is what it holds, muted at its end before its chevron (`.menu-label`, `.menu-value`) - `anchoredMenu(host, items)`, `sheet({title, sub, body, foot})` + `showSheet`, `stackSheet(onClose, {keep})` (`keep`: the backdrop does not close it), `openFieldSheet(spec)` | `.menu`, `.menu.find`, `.menu-filter`, `.menu-rows`, `.sheet*`, `.backdrop` |
 | page furniture | `emptyNode(…)`, `pageFoot({note, rev})`, `toTop(scroller)`; the toast is the shell's (`util.ts toast()`) | `.empty`, `.page-foot`, `.to-top`, `.toast` |
 | grip | `grip(pane, {axis, key, size, min, max, label, fold, folded, end})`, `gripState(opts)`, `gripFold(edge, folded)`, `gripFolded(edge)` - the edge after a pane (before one, with `end`) that sizes it (and folds it) | `.grip`, `.grip.x`, `.grip.y`, `.grip.end`, `.grip.folded`, `.grip-btn` |
 | chat pane | `chatPane({id, cap, heading, subject, tools, body, input, commands, queued, context, controls, note, actions, stats})`, `chatFollow(pane)`, `chatGrow(box)`, `chatCommands(box, commands)` - an assistant's column at the end edge: head, conversation, compose; the words box grows with its words and completes its commands | `.chat-pane`, `.chat-head`, `.chat-heading`, `.chat-subject`, `.chat-tools`, `.chat-body`, `.chat-compose`, `.chat-editor`, `.chat-acts`, `.chat-note`, `.chat-cmds`, `.chat-cmd`, `.chat-cmd-name`, `.chat-cmd-arg`, `.chat-cmd-hint` |
 | chat queue | `chatQueue({id, max, onSteer, onDelete, onEdited})` → `{node, items, add, remove, steer, editing}` - what waits to be sent while an answer streams: a card over the words box, a row per message with Edit, Delete and steer-now | `.chat-queue`, `.chat-queue-head`, `.chat-queue-n`, `.chat-queue-list`, `.chat-queue-row`, `.chat-queue-text`, `.chat-queue-tag`, `.chat-queue-edit` |
-| chat stats | `chatStats({id, note})` → `{node, set}` - a conversation's account centred under the words box: turns, steps and speed opening Session statistics, tokens and the cache's share opening Token usage, the context ring opening what fills it | `.chat-stats`, `.chat-stat`, `.chat-stat-label`, `.chat-stat-sep`, `.chat-ctx`, `.chat-ring`, `.chat-ring-track`, `.chat-ring-fill`, `.chat-ctx-pct`, `.chat-pop`, `.chat-pop-title`, `.chat-pop-label`, `.chat-pop-value`, `.chat-pop-rule`, `.chat-pop-rows`, `.chat-pop-note`, `.chat-ctx-bar`, `.chat-ctx-seg`, `.chat-ctx-key` |
+| chat stats | `chatStats({id, note, compact?})` → `{node, set, compactable}` - a conversation's account centred under the words box: turns, steps and speed opening Session statistics, tokens and the cache's share opening Token usage, the context ring opening what fills it (and Compact conversation for a caller that compacts); one line that never wraps, a pane narrower than 36rem dropping each pill's second reading (the speed, the cache's share) to its title | `.chat-stats`, `.chat-stat`, `.chat-stat-label`, `.chat-stat-sep`, `.chat-stat-second`, `.chat-ctx`, `.chat-ring`, `.chat-ring-track`, `.chat-ring-fill`, `.chat-ctx-pct`, `.chat-pop`, `.chat-pop-title`, `.chat-pop-label`, `.chat-pop-value`, `.chat-pop-rule`, `.chat-pop-rows`, `.chat-pop-note`, `.chat-pop-act`, `.chat-ctx-bar`, `.chat-ctx-seg`, `.chat-ctx-key` |
 | copy | `copyBtn(text, {label})`, `copyText(text)`; a transcript turn's `copy`, `markdownNode(src, {copy})` - a quiet button that copies a turn's words or a code block and says so in place | `.copy-btn`, `.tc-acts`, `.md-codebox` |
 | dock | `dock(top, bar, bottom, {key, size, min, restMin, label, restLabel})`, `dockShow(key, which)` - a pane over another, the bar between them the handle that sizes and folds them | `.dock`, `.dock-top`, `.dock-head`, `.dock-edge`, `.dock-tools`, `.dock-bottom` |
+| float dock | `floatDock({key, id, icon, label, body, size, min, onToggle})` - a round button at a viewport edge that drags and snaps, and the window it opens over every page | `.float-btn`, `.float-win`, `.float-grip` (`.float-side`, `.float-top`, `.float-corner`) |
 
 **The event list** (`timeline`) is every "this happened" list — MCP Logs (the reference),
 Traffic's activity, Remote runs, a job's runs, Data's Pub/Sub log: the time in its own column (the date is a day
@@ -593,3 +616,198 @@ is the strong one (its state), the rest dot-joined and wrapping whole facts.
 lives in the test, its numbers only go down, and a change that lowers a count lowers the row
 in the same commit. A new file defaults to zero.
 
+
+## §panel.assistant — The assistant window
+
+The shell mounts one floating assistant over every page (§panel.nav): a button and a window.
+It is not a page, so it lives across navigation. Code: `panel/src/assistant/` (`dock.ts` the
+button and its gate, `window.ts` the conversation, `access.ts` its approval pick, `approval.ts` the cards, `secret-dialog.ts`,
+`page-tools.ts` the page calls, `page-actions.ts` what a page builds its actions from), the chat
+shared with
+the Data pane in `panel/src/chat/` (`model-pick.ts`, `usage.ts`), strings in the `assistant`
+locale part. The agent behind it is a `swiss-assistant` agent (§llm.assistant).
+
+- **When it shows.** The button shows while the llm module serves: its row in the shell's plugin
+  read is enabled and `active`, followed through HOST.PLUGINS (§host.plugins). Nothing else is
+  read until the reader opens the window: the pane is built then, and every open reads the
+  agents again (`GET /api/llm/status`). With no `swiss-assistant` agent it says what one is,
+  and *Make an assistant* opens the Agents page's Add sheet preset to that runtime and the name
+  `assistant`, as the Data pane does for `db`, and folds the window. The Agents page's row of an
+  assistant offers *Open the assistant*, which opens the window on that agent.
+- **The button and the window** are the library's float dock (§panel.ui `floatDock`) under the
+  key `swiss.assistant.dock`: bottom-right by default, the window 420 by 640 px, at least 320
+  by 400. The button's name is *Assistant (Ctrl+Shift+Space)*: Ctrl+Shift+Space opens or folds
+  the window from anywhere but a terminal (`.xterm`, whose keys are its shell's) and an IME
+  composition; Esc folds it.
+- **The window** is the shared chat (§panel.ui `chatPane`), in the flow style (one quiet line
+  per step, details folded), as the Data pane's (§data.agent): the head (the caption, the agent
+  pick when there are two or more, History, New, fold), the conversation with its
+  process fold, the queue over the box (Enter queues while an answer streams, Ctrl+Enter steers
+  every queued message, one per turn after a clean answer), the box (`/compact [focus]`, or
+  *Compact conversation* in the context ring's card: the head has no button for it, its
+  glyph read as full screen or shrink) with
+  the access pick at its start, then the model and effort pick (the Data pane's, §data.agent:
+  the model, its effort muted after it, and a menu of Model and Effort rows) and the send that
+  turns into Stop, and the account with its context ring under it.
+- **One conversation per agent**, restored on the first open from the server's open run
+  (`GET /api/llm/assistant/conversation?agent=`, then its dialogue). A send is
+  `POST /api/llm/assistant/stream {agent, prompt, runId?, page?, provider?, model?, effort?, access}`,
+  `page` naming the page in front by its registry id; steering and withdrawing go through the Agents Test's steer routes. Stop cancels by
+  run id (`POST /api/llm/agents/test/cancel`) and settles every card still open as cancelled.
+  New closes the run. Compact streams `POST /api/llm/assistant/compact {agent, runId, focus?}`.
+  History pages `GET /api/llm/assistant/conversations?agent=&page=` as flow rows, opens one's
+  dialogue, and *Continue here* carries it on (`POST /api/llm/assistant/reopen`). A language
+  change rebuilds the pane's labels; the conversations, the queue and the box's words carry over.
+- **The access pick** (`access.ts`): *Ask first*, the default, where a call that changes or
+  runs something waits for its card, or *Full access*, where operate, configure and exec run
+  without one and a secret still asks (§llm.assistant Approvals). It is the reader's pick per
+  agent (`swiss.assistant.access.<agent>`, held for the page where the browser keeps nothing),
+  and every send names it, so it holds from the next send. The button shows a shield, the
+  word and a chevron, Full access in amber; each menu row's title says what it allows.
+  Picking Full access opens a dialog first (*Enable Full access?*, why it is for a task you
+  trust); Cancel keeps Ask first. A restored turn shows the reader's words without the
+  server's `Approval now:` note.
+- **Module lines.** Over the box, for a conversation under way, one quiet line per change
+  `GET /api/llm/assistant/context?agent=&runId=` reports since the conversation froze its
+  tools: a module turned on ("Remote is on: a new conversation can use it"), one turned off
+  ("MCP is off: its tools answer module off"), and how many tools changed. They are read again
+  after each answer and when HOST.PLUGINS changes; a new conversation has frozen nothing and
+  shows none. The same read weighs the context ring.
+- **Approval cards.** An `approve` frame becomes a card under the line of the tool that made it
+  (the stream draws the line before the call parks): the effect as a coloured chip (`read`
+  never shows a card), the tool's label in the reader's language and its module, what a change
+  does (a plan's items, one line each, or what a removal takes and every definition that
+  refers to it), then the arguments folded. *Approve* and *Deny*; the first Deny opens an
+  optional line for why, which the model reads. An operate card also offers *Approve operate
+  calls for the rest of this conversation*. The decision is `POST /api/llm/assistant/calls/{id}
+  {decision: "approve"|"deny", note?, remember?: "operate"}`; a card settles to one line, a dot
+  and what became of it. A call no longer waiting (409 `idle`) settles as *no longer waiting*;
+  any other failure keeps the card with the reason.
+- **Secret cards.** A `secret` frame becomes a card under the request's line: the name asked
+  for, the assistant's reason as plain text (no Markdown, no HTML, no link), and a line that
+  the value is typed in a dialog over the panel and the assistant sees only
+  `${secret://name}`. *Enter value* (a key icon) opens the secret dialog and the card settles
+  as it ends (stored, declined, or no longer waiting); *Decline* posts
+  `{decision: "declined"}`. A live `secret` frame opens the dialog itself, once, when its
+  conversation is in front in an unfolded window and no dialog is up (2026-11-21: a card with
+  no box read as nothing to type in); otherwise the card waits for its button. The value is
+  never typed into the window.
+- **The secret dialog** (`assistant/secret-dialog.ts`) is the one place a value is typed for
+  the assistant. It is a modal over the whole panel, not inside the window: a `stackSheet` with
+  `keep` (a click outside does nothing), focus trapped inside (Tab and Shift+Tab wrap), and Esc
+  or *Decline* declines it. Its lines are swiss's own: the lead (or, for a name the vault holds,
+  "A secret named {name} exists. Storing replaces it." - the vault keeps no time per secret, so
+  the line names none), that the value goes straight into the vault and the assistant sees only
+  the reference, the name, the reference `${secret://name}`, one *Used by* line per entry
+  (`MCP "github" - headers.Authorization`), the assistant's words only in the labelled *Why*
+  box as plain text, *Get it at* as the URL's full host with an *Open* button that opens it
+  (`noopener`) only on the reader's click, *Looks like* with "(a hint, not checked)", then the
+  value (`type=password`, `autocomplete=new-password`, `spellcheck=false`, a *Show* toggle; one
+  trailing newline is trimmed; Store stays off while it is empty), the group (the request's,
+  else the first), and "Asked by conversation {id} - {agent} ({model})" from the request.
+  *Store* reads the vault's `rev` afresh, `PUT /api/secrets/{name} {value, rev}`, assigns a new
+  name to the picked group, and only then posts `{decision: "stored"}`; a vault refusal stays
+  in the dialog with its reason and posts nothing, and a request gone (409 `idle`) closes it
+  with a toast. The value lives in the box alone: never in a decision, a frame, storage, a log
+  line or the transcript, and the box is emptied as the dialog closes. One dialog at a time: a
+  second ask puts the focus back in the open one's box and settles nothing.
+- **The paste guard.** A message the server refuses as holding a credential (400
+  `prompt.secret`) goes back to the box with the refusal's `span` selected (UTF-8 byte offsets,
+  read as the box's own) and the column keeps no turn of its words. A line under the box says
+  "This looks like a credential. Sending it would put it in the conversation." with *Store as a
+  secret*: the secret dialog without a request, the value prefilled and a name to type (the
+  vault's name rule); the value goes only to `PUT /api/secrets/{name}` and nothing is posted to
+  the assistant. Stored, the span (found again if the words moved) becomes `${secret://name}`
+  and the reader sends again. The next send clears the line. A refusal that comes back while
+  the reader types something else leaves the words queued and says the refusal in the column.
+- **Page hooks.** A page module (`types/dom.d.ts` `PageModule`) may offer `agentContext()`,
+  what is in front (what it lists, the selection), and `agentActions()`, its `PageAction`s in
+  the WebMCP tool shape: `name`, `description` (English, for the model), `inputSchema`,
+  `annotations {readOnlyHint, untrustedContentHint}` and `execute(input, {signal})`. An action
+  opens, filters, highlights or prefills a draft; it never submits one. A page's `open` action
+  takes `{name}`: it is what `page_navigate`'s target runs. A context carries the names and
+  states the page draws, never words from the far side (a failure reason, a log line), a
+  command, its environment or a secret's value, because `page_context` does not mark it as
+  untrusted. `open` marks the item's row and brings it into view, unfolding its group through
+  the group's own toggle, and refuses a name the page does not list. The pages that offer them:
+
+  | Page | `agentContext` | `agentActions` |
+  |---|---|---|
+  | System | the sections drawn, the two machine switches' state | `open` a section |
+  | Plugins | each plugin's id, label, kind, version, enabled, state, pages, unmet needs | `open` |
+  | MCP | each server's name, type, lifecycle, state, group, OAuth state; the detail in front | `open {name, tab?}` shows its detail on a tab |
+  | SSH connections, Port forwards | connections (host, port, user, state, forwards) or forwards (local port, target, connection, enabled, state) | `open` |
+  | Process | each app's name, status, ports, pid, autostart | `open`, `logs` opens its log viewer |
+  | Jobs | each job's name, title, enabled, trigger, running, last and next run | `open`, `history` opens its runs |
+  | Secrets | names, their groups, the groups | `open`, `prefill_store {name, group?}` fills the store form's name and puts the cursor in the value box |
+  | Data | the connections (name, label, dialect, state, group), the one in front, its database and tab kind | `open` switches the connection, as its drawer does |
+
+  Start, stop, run, edit, store and remove stay the human's.
+- **Page calls.** A `page` frame (§llm.assistant Page calls) runs here, in `page-tools.ts`,
+  against the page in front, and its answer goes to `POST /api/llm/assistant/calls/{id}`. It
+  asks the reader nothing and paints no card, only its tool line (*Read the page*, *Show a
+  page*, *Act on the page*). `page_context` answers the page's id and title, its view cut to
+  10 KiB (a list keeps its head and says how many more), its actions with their schemas, and
+  every page, marked `off` when its plugin is switched off. A page without hooks answers its id
+  and title alone. `page_navigate` refuses an id the registry lacks (`page.unknown`). It stays
+  on a page holding unsaved changes, since leaving is the reader's call, and on one that would
+  not leave (`page.stay`). A `target` runs the landed page's `open`; a page without one says
+  so and lists its actions. `page_act` runs an action the page offers now, else answers
+  `page.changed` with the ones it does. Its arguments are checked against the action's schema
+  (required keys, no extra key when the schema is closed, each property's type and enum), and
+  what an action marked `untrustedContentHint` returns comes back as `{untrusted: true, data}`.
+  The page leaving, or Stop, aborts a running action (`aborted`), and an action that ignores
+  its signal is not waited on. An answer the server refuses becomes an error the model reads.
+  A restored turn shows the reader's words without the page note the server appended.
+- **WebMCP.** Where the browser offers `document.modelContext.registerTool`, the dock mirrors
+  the page's reach there while it serves (`webmcp.ts`), so an agent in the browser does on the
+  page what the reader could, by the window's rules: the three page tools, in page.rs's words
+  and schemas, and each action the page in front offers when it lands, as its own tool
+  `<page>_<action>` (other characters `_`) with its schema and hints. Every call is a page call
+  as above, asking nothing, its arguments checked as the server checks them; it answers MCP's
+  `{content: [{type: "text", text}]}`, a refusal `isError` with `{code, error}`. A tool is
+  withdrawn by aborting its registration's signal: a page's actions when it leaves (the
+  registry's `watchPage` registers the next page's once its mount is done), everything when the
+  dock stops serving, which also ends what runs. A withdrawn action that is called anyway
+  answers `page.changed` and never runs on the page that replaced it. A refused registration
+  keeps the rest. Without modelContext nothing registers; nothing else depends on it.
+- **Data asks.** A `db` frame (§llm.assistant Data asks) goes to the Data page when it is in
+  front on the frame's connection, which applies it as its own agent's. Otherwise a statement
+  the db agent staged (a stage, or a console opened holding one) is told in one quiet line per
+  console and connection, *Staged 2 statements in console Report on mm*, its count kept current
+  within the send; a statement in no named console is in *Agent*. The window shows no SQL.
+  The db agent's calls (`step`, `stepDone`) are told as it works, wherever the Data page is:
+  one quiet flow line each under the data_ask line and any card it asked through - the tool's
+  glyph and name, shimmering until it answers, then its span, a failure tagged *error* - and
+  they stop shimmering when the data_ask answers or the send ends; a next data_ask starts its
+  own list (2026-11-21: a data_ask read as a blank wait).
+- **Refusals** read in their own sentences (§panel.i18n served codes): `busy`,
+  `assistant.freeze`.
+- **Idle cost.** Nothing runs or polls until the window opens and a send goes; the button is one
+  element, and its gate comes from the bus.
+
+Tests: `assistant-dock` (a click under 4 px, a drag past it, the snap, the clamp, no storage, the
+gate and the WebMCP mirror it drives, the shortcut, the terminal, both locales), `assistant-window` (no agent and the preset Add
+sheet, a conversation carried on after its first send, Ask first by default and Full access
+only after its dialog, the server's approval note taken off, the restore and its module lines,
+a card under its tool settled by Stop, the refusals, a credential handed back, the page named
+on a send and a page call answered, a data_ask's staged lines and its db agent's steps, both
+locales),
+`assistant-approval` (each effect in both locales, remember operate, deny with a note, idle,
+cancelled, the removal lines, plain-text reasons, Decline, the card settled as the dialog
+says), `assistant-secret` (the value only in the vault's PUT and not in a decision, another
+request, storage, the console or the page after close; `stored` after the PUT; a vault refusal
+kept; the reason as text with no link; Get it at on click only; Esc declines and the backdrop
+does nothing; Tab wraps; idle; a paste's name; `#secrets?req=` from the route's fields and a
+request gone; both locales), `assistant-paste-guard` (the span selected across wide
+characters, the line, the store and its reference, a cancel, words that moved, both locales),
+`assistant-page-tools` (the context and its bound, a page without hooks, navigate with its
+target, unsaved changes and a vetoed leave, act through the offered actions and their schema,
+`page.changed`, untrusted data, abort on leave and on Stop, the restored words, both
+locales), `assistant-page-actions` (every page's `open {name}` only shows, a row marked through
+its folded group, a name not listed, Process's apps and logs, Secrets' names and a prefill that
+stores nothing, the Jobs, MCP, Tunnels and Data contexts without a command, a reason or a
+value), `assistant-webmcp` (nothing without modelContext, the page tools and the page's actions
+with their schemas and hints, MCP's content shape, the server's argument checks, a page's
+actions withdrawn on leave and the next registered, a stale action refused, abort in flight,
+withdraw all and again, a refused registration).

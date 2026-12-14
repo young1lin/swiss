@@ -31,6 +31,8 @@ import { portChip } from "../ui/chip.js";
 import type { ProcessRow, GatewayFacts, ChildRow } from "./process/types.js";
 import { openLogs, disposeLogs } from "./process/logs.js";
 import { openForm, deleteApp, disposeForm } from "./process/form.js";
+import type { PageAction } from "../types/dom.js";
+import { markRow, nameInput, notListed, openAction, showAction } from "../assistant/page-actions.js";
 
 interface PageSession {
   controller: AbortController;
@@ -424,6 +426,25 @@ export async function refresh(): Promise<void> {
   if (current(s)) paint();
 }
 export function countText(): string { return trn(rows.length, "process.appsOne", "process.appsOther", { n: String(rows.length) }); }
+
+/** SPEC §panel.assistant Page hooks: the apps with their state; open marks one, logs opens its
+ *  log viewer for the human. Start, stop and restart stay the human's. */
+export function agentContext(): Record<string, unknown> {
+  return {
+    apps: rows.map((r) => ({ name: r.name, status: r.status, ports: r.ports, ...(r.pid ? { pid: r.pid } : {}), autostart: r.autostart })),
+  };
+}
+export function agentActions(): PageAction[] {
+  return [
+    openAction("app", () => rows.map((r) => r.name), (name) => markRow("prrow", name)),
+    showAction("logs", "Open one app's log viewer on this page, for the human to read.", nameInput("app"), (input) => {
+      const r = rows.find((x) => x.name === input.name);
+      if (!r) throw notListed("app", typeof input.name === "string" ? input.name : "");
+      logs(r);
+      return { opened: r.name };
+    }),
+  ];
+}
 
 export function unmount(): void {
   const s = active;

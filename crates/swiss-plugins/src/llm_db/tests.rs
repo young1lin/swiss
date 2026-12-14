@@ -2337,3 +2337,136 @@ async fn a_long_console_tab_reads_in_pages_by_statement_and_keeps_its_tail() {
     assert!(clipped.text.chars().count() <= ANSWER_TEXT_MAX, "{} characters", clipped.text.chars().count());
     assert!(clipped.text.contains("edit_console_sql replaces one of them by tabId big"), "{}", clipped.text);
 }
+
+/// SPEC §data.agent From the assistant: a data_ask runs the db agent with its writes staged
+/// whatever the Data page's switch says. A write run_sql is refused before it reaches the
+/// connection, the staged statements land in the server-owned consoles, every `db` frame rides
+/// the assistant's stream tagged with its connection, and the answer comes back as data naming
+/// what was staged - filed as a one-shot conversation of its own scope under the assistant's run.
+#[tokio::test]
+async fn data_ask_stages_every_write() {
+    use crate::llm_assistant::{AssistantTools, Board, Policy, Surface};
+    use swiss_host::host::ToolEffect;
+    use swiss_host::services::tools::handler_tool;
+    use swiss_llm::agent::Toolbox as _;
+
+    let update = "UPDATE posts SET title = 'x' WHERE id = 'p1'";
+    let delete = "DELETE FROM posts WHERE id = 'p2'";
+    let asks = vec![
+        tool_ask("run_sql", json!({ "consoleId": "report", "description": "Retitle p1", "sql": update })),
+        tool_ask("stage_sql", json!({ "consoleId": "report", "description": "Retitle p1", "sql": update })),
+        tool_ask("open_console", json!({ "tab": "Cleanup", "sql": delete })),
+        one_round_answer(),
+    ];
+    let (base, _captured) = sse_wire_capturing(asks).await;
+    let state = LlmState::new();
+    state.apply(LlmConfig::parse(&json!({
+        "providers": { "local": { "style": "openai", "baseUrl": format!("{base}/v1"), "models": [{ "id": "tiny" }] } },
+        "agents": { "data": { "runtime": "db", "provider": "local", "maxTurns": 6 } }
+    }))
+    .expect("row"));
+    let dir = swiss_core::paths::test_home().join(format!("llm-db-ask-{}", swiss_core::util::random_hex(8)));
+    state.install_history(swiss_llm::history::LlmHistory::open(&dir).await.expect("open"));
+    let services = RuntimeServices::new(swiss_host::services::BootInfo::default());
+    let stub = Arc::new(Stub::new(3));
+    let pg = stub.pg.clone();
+    services.catalog.register(stub, "mcp").expect("register");
+    let store = crate::db_consoles::ConsoleStore::at(dir.join("consoles"), services.bus.clone());
+    store
+        .save("mm", crate::db_consoles::Console { id: "report".into(), tab: "Report".into(), agent: true, open: true, ..Default::default() })
+        .expect("a console the agent names");
+    let data = super::super::DataAsk::new(state.clone(), services.clone(), store.clone());
+    assert_eq!(data.agent().as_deref(), Some("data"), "no agent named db: the first db agent listed");
+
+    // The data module's declaration, as the gateway registers it; its own handler refuses.
+    let tools = services.tools.clone();
+    tools.set_serving(Arc::new(|_| true));
+    let decl = handler_tool(
+        "data_ask", ToolEffect::Read, "Ask the DB agent", "Hand one question to the DB agent.",
+        &[("conn", "string", "The connection."), ("question", "string", "The question.")], &["conn", "question"],
+    );
+    tools.register_module("data", &[decl]).expect("declare");
+    tools
+        .set_handler("data", "data_ask", Arc::new(|_args, _caller| {
+            Box::pin(async { Err(swiss_host::services::tools::tool_error("refused", "outside the assistant")) })
+        }))
+        .expect("handler");
+    let board = Board::new();
+    board.serve_data(data);
+    board.open(7, &tools, Surface::Window, Policy::new(false, Vec::<String>::new()));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut toolbox = AssistantTools::new(board.clone(), tools.clone(), 7, tx);
+
+    let answer = toolbox.call("data_ask", &json!({ "conn": "mm", "question": "retitle p1 and drop p2" })).await;
+    assert!(answer.ok, "{}", answer.text);
+    let envelope: Value = serde_json::from_str(&answer.text).expect("envelope");
+    let result = &envelope["result"];
+    assert_eq!(result["untrusted"], true, "the db agent's words are data: {envelope}");
+    let got = &result["data"];
+    assert_eq!((got["agent"].as_str(), got["conn"].as_str()), (Some("data"), Some("mm")), "{got}");
+    assert!(got["answer"].as_str().is_some_and(|said| !said.is_empty()), "{got}");
+    let staged: Vec<(&str, &str)> = got["staged"]
+        .as_array()
+        .expect("staged")
+        .iter()
+        .map(|one| (one["console"].as_str().unwrap_or_default(), one["sql"].as_str().unwrap_or_default()))
+        .collect();
+    assert_eq!(staged, vec![("Report", "-- Retitle p1\nUPDATE posts SET title = 'x' WHERE id = 'p1'"), ("Cleanup", delete)], "{got}");
+
+    // Nothing ran on the connection; both statements wait in the server-owned consoles.
+    assert!(pg.wrote.lock().expect("wrote").is_empty(), "a staged write never reaches the write path");
+    let saved = store.list("mm").expect("consoles");
+    let report = saved.iter().find(|one| one.id == "report").expect("the named console");
+    assert!(report.sql.contains(update), "{}", report.sql);
+    let cleanup = saved.iter().find(|one| one.tab == "Cleanup").expect("the opened console");
+    assert!(cleanup.sql.contains(delete), "{}", cleanup.sql);
+
+    // Every frame went to the assistant's stream as a `db` frame of its connection.
+    let mut frames = Vec::new();
+    while let Ok(frame) = rx.try_recv() {
+        frames.push(frame);
+    }
+    assert!(frames.iter().all(|frame| frame["sse"] == "db" && frame["conn"] == "mm"), "{frames:?}");
+    // Each call of the db agent is told as it starts and as it answers, around the frames it
+    // sent, by its tool alone: no arguments, no answer.
+    let told: Vec<(&str, &str)> = frames
+        .iter()
+        .filter(|frame| matches!(frame["kind"].as_str(), Some("step" | "stepDone")))
+        .map(|frame| (frame["kind"].as_str().unwrap_or_default(), frame["tool"].as_str().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        told,
+        vec![
+            ("step", "run_sql"), ("stepDone", "run_sql"),
+            ("step", "stage_sql"), ("stepDone", "stage_sql"),
+            ("step", "open_console"), ("stepDone", "open_console"),
+        ],
+        "{frames:?}"
+    );
+    for frame in frames.iter().filter(|frame| matches!(frame["kind"].as_str(), Some("step" | "stepDone"))) {
+        let mut keys: Vec<&str> = frame.as_object().expect("object").keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let want: &[&str] = if frame["kind"] == "step" { &["conn", "kind", "sse", "tool"] } else { &["conn", "kind", "ms", "ok", "sse", "tool"] };
+        assert_eq!(keys, want, "{frame}");
+    }
+    let kinds: Vec<&str> = frames.iter().filter_map(|frame| frame["kind"].as_str()).collect();
+    assert_eq!(
+        kinds,
+        vec!["step", "run", "stepDone", "step", "stage", "stepDone", "step", "console", "stepDone"],
+        "a call's frames stand between its start and its answer: {frames:?}"
+    );
+    // Staged, a write run_sql takes the read path (a read-only transaction on a real connection),
+    // never the write path auto mode would.
+    assert!(frames[1].get("wrote").is_none(), "{frames:?}");
+
+    // A one-shot conversation of its own scope, under the assistant's run, closed at its answer.
+    let run_id = got["runId"].as_i64().expect("run id");
+    let history = state.history().expect("history");
+    let run = history.read_turns(run_id).await.expect("read").expect("the run");
+    assert_eq!(
+        (run["task"].as_str(), run["subject"].as_str(), run["parent"].as_i64(), run["ok"].as_bool()),
+        (Some(super::super::ask::ASK_TASK), Some("mm"), Some(7), Some(true)),
+        "{run}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}

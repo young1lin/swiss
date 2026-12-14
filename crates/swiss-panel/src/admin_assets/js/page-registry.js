@@ -54,6 +54,12 @@ const GROUP_LABELS = { mcp: tk("pageRegistry.mcp"), tunnels: tk("pageRegistry.tu
 const registry = createPageRegistry();
 registry.replace(legacy);
 let inventoryListener                      = null;
+/** Readers of every inventory read beside the Plugins page (the assistant dock): many, each
+ *  for the life of what registered it. */
+const inventoryWatchers = new Set                                           ();
+/** Readers of each page landing (the assistant's WebMCP mirror): told once the page's mount is
+ *  done, so its hooks read the page as it now is. */
+const pageWatchers = new Set            ();
 let pluginsWatch                      = null;
 let inventory                            = null;
 let active                                                                         = null;
@@ -408,7 +414,42 @@ async function reloadPluginInventory()                                     {
   paintNavigation();
   // The Plugins page, when it is mounted, paints from this read (SPEC §host.plugins).
   if (inventoryListener) inventoryListener();
+  for (const fn of Array.from(inventoryWatchers)) {
+    try { fn(inventory); } catch (error) { console.error(error); }
+  }
   return inventory;
+}
+
+/** Hear every inventory read (boot and each HOST.PLUGINS burst) with the rows it read; null
+ *  when the gateway has no plugin inventory. The shell's one subscription does the reading:
+ *  a watcher reads nothing of its own. Returns the unwatch. */
+function watchInventory(fn                                           )             {
+  inventoryWatchers.add(fn);
+  return () => { inventoryWatchers.delete(fn); };
+}
+
+/** Hear each page land: after its mount, for the navigation that is still the latest. Returns
+ *  the unwatch. */
+function watchPage(fn            )             {
+  pageWatchers.add(fn);
+  return () => { pageWatchers.delete(fn); };
+}
+
+/** The page on screen and its module, for what reads or steers it from outside (the
+ *  assistant's page tools, SPEC §panel.assistant); null before the first page mounts. The
+ *  signal aborts when the page leaves, so an action it runs ends with it. */
+function activePage()                                                                                {
+  if (!active) return null;
+  const page = registry.get(active.id);
+  return { id: active.id, title: page ? tr(wireLabel(page.label)) : active.id, module: active.module, signal: active.controller.signal };
+}
+
+/** Every page this panel has, as the reader sees its name; `off` when its plugin is switched off. */
+function pageList()                                              {
+  return registry.list().map((page) => {
+    const title = tr(wireLabel(page.label));
+    return unavailable(page) ? { id: page.id, title, off: true          } : { id: page.id, title };
+  });
 }
 
 /** The Plugins page's paint. One listener: the page registers on mount and drops it
@@ -516,7 +557,11 @@ async function navigatePage(id        , force          )                {
     : note(tr("pageRegistry.loadingPage", { page: tr(wireLabel(page.label)) }), { busy: true }));
   try { if (module.mount) await module.mount({ signal: controller.signal }); }
   catch (error) { if (ticket === sequence && error instanceof Error && error.name !== "AbortError") toast(errText(error), true); }
-  if (ticket === sequence) $("countChip").textContent = currentPageCount();
+  if (ticket !== sequence) return;
+  $("countChip").textContent = currentPageCount();
+  for (const fn of Array.from(pageWatchers)) {
+    try { fn(); } catch (error) { console.error(error); }
+  }
 }
 
 /** Relative times, from data the page already holds. Never a network read (SPEC §panel). */
@@ -529,4 +574,4 @@ async function refreshPage()                {
   catch (error) { toast(errText(error), true); }
 }
 
-export { clockPage, currentPageCount, fitRailLabels, fitTabs, hashTarget, initPages, layoutOf, navigatePage, onPluginInventory, pageHasPendingChanges, pageMenuItems, pageUsesSidebar, pluginInventory, railCaptionSize, RAIL_CAPTION_CEIL, RAIL_CAPTION_FLOOR, refreshPage, reloadPluginInventory, watchPluginInventory };
+export { activePage, clockPage, currentPageCount, fitRailLabels, fitTabs, hashTarget, initPages, layoutOf, navigatePage, onPluginInventory, pageHasPendingChanges, pageList, pageMenuItems, pageUsesSidebar, pluginInventory, railCaptionSize, RAIL_CAPTION_CEIL, RAIL_CAPTION_FLOOR, refreshPage, reloadPluginInventory, watchInventory, watchPage, watchPluginInventory };

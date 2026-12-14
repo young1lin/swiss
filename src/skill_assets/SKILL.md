@@ -14,6 +14,12 @@ Act only after the user explicitly asks to install, update, configure, or check 
 they pick one of those, run `swiss --version` and `swiss status` and stop.
 
 Never print `swiss token` or `swiss creds`. Never run `swiss export`. Never put a secret's
-value in a manifest or on a command line. Run `swiss skill list` and ask which skills to
-install; installing none is valid. For remote commands use the `swiss-remote` skill, and only
-after a separate explicit request.
+value in a manifest, on a command line, or in a prompt. Run `swiss skill list` and ask which
+skills to install; installing none is valid. For remote commands use the `swiss-remote` skill,
+and only after a separate explicit request.
+
+## Exact calls and the assistant
+
+The procedure is the section of that name in `SETUP.md`. An exact operation is `swiss tool`.
+A task in words is `swiss agent run` on a `swiss-assistant` agent. A credential goes through
+the assistant's secret request or `swiss secret set`, never on argv and never in a prompt.

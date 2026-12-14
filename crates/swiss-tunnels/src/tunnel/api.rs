@@ -128,7 +128,9 @@ fn fail(err: &OpError) -> Response {
         OpError::Msg(message) => {
             let unknown = message.to_ascii_lowercase().starts_with("unknown ");
             admin_error(
-                if unknown {
+                if message == swiss_host::config_store::PLAN_CHANGED {
+                    StatusCode::CONFLICT
+                } else if unknown {
                     StatusCode::NOT_FOUND
                 } else {
                     StatusCode::BAD_REQUEST
@@ -405,8 +407,8 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
     // Everything both lists need, in one in-memory read — safe for the panel's poll.
     r = r.route(
         "/api/tunnels",
-        get(|State(t): State<Arc<Tunnels>>| async move {
-            let mut body = t.manager.rows();
+        get(|State(t): State<Arc<Tunnels>>, Query(q): Query<HashMap<String, String>>| async move {
+            let mut body = t.manager.configuration_rows(q.get("forPlan").is_some_and(|flag| flag == "1"));
             body["ruleGroups"] = json!(with_store(&t, |s| s.groups_of(GroupKind::Rules)));
             body["connGroups"] = json!(with_store(&t, |s| s.groups_of(GroupKind::Connections)));
             body["mcps"] = match &t.mcp_display {
@@ -480,13 +482,20 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
     r = r.route(
         "/api/tunnels/connections",
         post(
-            |State(t): State<Arc<Tunnels>>, body: swiss_host::reply::NodeBody| async move {
+            |State(t): State<Arc<Tunnels>>, Query(q): Query<HashMap<String, String>>, body: swiss_host::reply::NodeBody| async move {
                 let body = body.0;
                 let input = match body.as_object() {
                     Some(obj) => conn_input(&unmask_conn(obj, None)),
                     None => conn_input(&Map::new()),
                 };
-                match with_store(&t, |s| s.add_connection(&input)) {
+                match with_store(&t, |s| {
+                    if let Some(expected) = q.get("ifConfig") {
+                        if expected != "absent" || s.connections().iter().any(|c| c.name == input.name.trim()) {
+                            return Err(swiss_host::config_store::PLAN_CHANGED.into());
+                        }
+                    }
+                    s.add_connection(&input)
+                }) {
                     Ok(def) => {
                         // SPEC §host.seats: an endpoint joined the inventory — the seat's
                         // notice owes a page its re-read.
@@ -508,6 +517,7 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
         put(
             |State(t): State<Arc<Tunnels>>,
              Path(id): Path<String>,
+             Query(q): Query<HashMap<String, String>>,
              body: swiss_host::reply::NodeBody| async move {
                 let current = with_store(&t, |s| s.connection(&id));
                 let Some(current) = current else {
@@ -521,7 +531,7 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
                     Some(obj) => conn_input(&unmask_conn(obj, Some(&current))),
                     None => conn_input(&Map::new()),
                 };
-                match t.manager.apply_connection_update(&id, &input).await {
+                match t.manager.apply_connection_if(&id, &input, q.get("ifConfig").map(String::as_str)).await {
                     Ok(def) => admin_json(StatusCode::OK, json!({ "connection": mask_conn(&def) })),
                     Err(err) => fail(&err),
                 }
@@ -571,10 +581,17 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
     r = r.route(
         "/api/tunnels/rules",
         post(
-            |State(t): State<Arc<Tunnels>>, body: swiss_host::reply::NodeBody| async move {
+            |State(t): State<Arc<Tunnels>>, Query(q): Query<HashMap<String, String>>, body: swiss_host::reply::NodeBody| async move {
                 let body = body.0;
                 let input = rule_input(&body);
-                let id = match with_store(&t, |s| s.add_rule(&input)) {
+                let id = match with_store(&t, |s| {
+                    if let Some(expected) = q.get("ifConfig") {
+                        if expected != "absent" || s.rules().iter().any(|r| r.name == input.name.trim()) {
+                            return Err(swiss_host::config_store::PLAN_CHANGED.into());
+                        }
+                    }
+                    s.add_rule(&input)
+                }) {
                     Ok(def) => def.id,
                     Err(err) => return fail_str(&err),
                 };
@@ -599,13 +616,14 @@ pub fn mount(tunnels: Arc<Tunnels>) -> Router {
         put(
             |State(t): State<Arc<Tunnels>>,
              Path(id): Path<String>,
+             Query(q): Query<HashMap<String, String>>,
              body: swiss_host::reply::NodeBody| async move {
                 if with_store(&t, |s| s.rule(&id)).is_none() {
                     return admin_error(StatusCode::NOT_FOUND, &format!("unknown rule: {id}"));
                 }
                 let body = body.0;
                 let input = rule_input(&body);
-                if let Err(err) = t.manager.apply_rule_update(&id, &input).await {
+                if let Err(err) = t.manager.apply_rule_if(&id, &input, q.get("ifConfig").map(String::as_str)).await {
                     return fail(&err);
                 }
                 let row = t.manager.rule_row(&id);

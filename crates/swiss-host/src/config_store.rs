@@ -18,7 +18,8 @@
 //! Both legacy root rows and versioned plugin rows are projected without migrating files at boot.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::hash::{BuildHasher, Hash, RandomState};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -26,6 +27,15 @@ use sha2::{Digest, Sha256};
 use swiss_core::secure::statefile::{read_secure_json, write_secure_json};
 
 const MAX_CONFIG_BYTES: usize = 2 * 1024 * 1024;
+
+/// Opaque precondition for a configuration in a process-local assistant plan. The secret
+/// hash key changes at restart, alongside the plans, so even a masked field can participate.
+pub fn plan_version(config: &impl Hash) -> String {
+    static KEY: OnceLock<RandomState> = OnceLock::new();
+    format!("{:016x}", KEY.get_or_init(RandomState::new).hash_one(config))
+}
+
+pub const PLAN_CHANGED: &str = "the gateway changed since the plan: plan again";
 
 #[derive(Clone, Debug)]
 pub struct ConfigSnapshot {

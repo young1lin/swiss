@@ -177,6 +177,21 @@ describe("the action table has every glyph it names", () => {
   });
 });
 
+/* SPEC §panel.design rule 7, the same rule for every icon named in place: a name the sprite
+   lacks draws nothing at all, and no type catches it. Each literal a module hands to `icon:`,
+   iconBtn, iconNode or a flow step's `lead:` is a <symbol> in the shell. */
+describe("every icon a module names is in the sprite", () => {
+  it("each literal icon name has its <symbol>", () => {
+    const named = new Set<string>();
+    for (const src of modules) {
+      for (const m of src.matchAll(/(?:\bicon: |\biconBtn\(|\biconNode\(|\blead: )"([a-z0-9-]+)"/g)) named.add(m[1]);
+    }
+    expect(named.size, "the scan finds the names").toBeGreaterThan(20);
+    const missing = Array.from(named).filter((n) => !shell.includes('<symbol id="i-' + n + '"'));
+    expect(missing).toEqual([]);
+  });
+});
+
 /* SPEC §panel.design rule 7: stop, start and pause are three different shapes. A stop that drew
    a triangle would read as Start, so the shapes are read back from the sprite itself. */
 describe("stop, start and pause are three different shapes", () => {

@@ -49,6 +49,7 @@ import { conversationNode, promptTurn } from "./llm-history.js";
 import type { LlmDialogue } from "./llm-history.js";
 import { streamAsk } from "./llm-stream.js";
 import type { StreamHooks, StreamOutcome } from "./llm-stream.js";
+import { openAssistant } from "../assistant/dock.js";
 
 const AGENTS_MAX = 16;
 const TOKENS_MIN = 256;
@@ -67,7 +68,7 @@ let status = null as LlmStatus | null;
 let painted = "";
 let visit = 0; // bumped by mount and unmount: a late answer from an ended visit paints nothing
 
-const RUNTIMES: LlmRuntime[] = ["builtin", "chat", "claude", "pi", "db"];
+const RUNTIMES: LlmRuntime[] = ["builtin", "chat", "claude", "pi", "db", "swiss-assistant"];
 const EFFORTS: LlmEffort[] = ["low", "medium", "high", "max"];
 const EFFORT_LABELS: Record<LlmEffort, string> = {
   low: tk("llm.agents.effort.low"), medium: tk("llm.agents.effort.medium"), high: tk("llm.agents.effort.high"), max: tk("llm.agents.effort.max"),
@@ -81,6 +82,7 @@ const RUNTIME_LABELS: Record<LlmRuntime, string> = {
   claude: tk("llm.agents.runtime.claude"),
   pi: tk("llm.agents.runtime.pi"),
   db: tk("llm.agents.runtime.db"),
+  "swiss-assistant": tk("llm.agents.runtime.assistant"),
 };
 const RUNTIME_WHY: Record<LlmRuntime, string> = {
   builtin: tk("llm.agents.runtimeWhy.builtin"),
@@ -88,6 +90,7 @@ const RUNTIME_WHY: Record<LlmRuntime, string> = {
   claude: tk("llm.agents.runtimeWhy.claude"),
   pi: tk("llm.agents.runtimeWhy.pi"),
   db: tk("llm.agents.runtimeWhy.db"),
+  "swiss-assistant": tk("llm.agents.runtimeWhy.assistant"),
 };
 const TOOLS_WHY: Record<LlmRuntime, string> = {
   builtin: tk("llm.agents.toolsWhy.builtin"),
@@ -95,6 +98,7 @@ const TOOLS_WHY: Record<LlmRuntime, string> = {
   claude: tk("llm.agents.toolsWhy.claude"),
   pi: tk("llm.agents.toolsWhy.pi"),
   db: tk("llm.agents.toolsWhy.db"),
+  "swiss-assistant": tk("llm.agents.toolsWhy.assistant"),
 };
 const REPORTS_WORDS: Record<LlmAgentRow["reports"], string> = {
   swiss: tk("llm.agents.reports.swiss"),
@@ -123,15 +127,17 @@ function input(id: string, value: string | number | undefined, placeholder = "")
 
 /** The runtimes that ask a provider themselves: a provider and a model, no command. */
 function asksProvider(runtime: LlmRuntime): boolean {
-  return runtime === "builtin" || runtime === "chat" || runtime === "db";
+  return runtime === "builtin" || runtime === "chat" || runtime === "db" || runtime === "swiss-assistant";
 }
 
 function catalogOf(runtime: LlmRuntime): LlmToolInfo[] {
-  return status ? status.catalog[runtime] : [];
+  return status?.catalog[runtime] || [];
 }
 
 /** The tools an agent takes, at a glance: the names in force, or none. */
 function toolsCol(a: LlmAgentRow): RowCol {
+  // An assistant has no catalog: its tools are the serving modules' (SPEC §llm.assistant).
+  if (a.runtime === "swiss-assistant") return { v: tr("llm.agents.toolsModules"), w: "l", title: tr(TOOLS_WHY[a.runtime]) };
   if (!catalogOf(a.runtime).length || !a.toolsInForce.length) return { v: tr("llm.agents.toolsNone"), w: "l" };
   const names = a.toolsInForce.join(", ");
   return { v: names, w: "l", mono: true, title: names };
@@ -158,6 +164,9 @@ function setupView(a: LlmAgentRow): HTMLElement {
     a.maxTokens != null ? kvRow(tr("llm.agents.maxTokens"), String(a.maxTokens)) : null,
     a.maxContextKiB != null ? kvRow(tr("llm.agents.maxContext"), String(a.maxContextKiB)) : null,
     asks ? kvRow(tr("llm.agents.effort"), a.effort ? tr(EFFORT_LABELS[a.effort] || a.effort) : tr("llm.agents.effortDefault")) : null,
+    a.runtime === "swiss-assistant"
+      ? kvRow(tr("llm.agents.autoApprove"), (a.autoApprove || []).includes("operate") ? tr("llm.agents.autoApprove.operate") : tr("llm.agents.autoApprove.none"))
+      : null,
     kvRow(tr("llm.agents.concurrency"), String(a.concurrency)));
 }
 
@@ -184,6 +193,7 @@ function toolsView(a: LlmAgentRow): HTMLElement {
   const label = tr("llm.agents.tools");
   const data = { lablock: "tools" };
   const catalog = catalogOf(a.runtime);
+  if (a.runtime === "swiss-assistant") return valueBlock({ label, data, text: tr(TOOLS_WHY[a.runtime]) });
   if (!catalog.length) return valueBlock({ label, data, text: tr("llm.agents.toolsChat") });
   return valueBlock({ label, data }, catalog.map((t) => kvRow(t.name, a.toolsInForce.includes(t.name)
     ? toolDetails(a.runtime, t, { agent: a.name })
@@ -201,9 +211,12 @@ function agentRow(a: LlmAgentRow): HTMLElement {
     // What it runs on, the prompt and the tools are the agent's record: shown whole, a click away.
     detail: [setupView(a), promptView(a), toolsView(a)],
     cols: [toolsCol(a), { v: tr(REPORTS_WORDS[a.reports]), w: "m", title: tr("llm.agents.reportsWhy") }],
-    // A db agent runs no Test: it is asked on the Data page, on a connection.
+    // A db agent runs no Test: it is asked on the Data page, on a connection. An assistant is
+    // asked in its window (SPEC §panel.assistant).
     primary: a.runtime === "db"
       ? btn(tr("llm.agents.openData"), { kind: "ghost", data: { ladata: a.name } })
+      : a.runtime === "swiss-assistant"
+      ? btn(tr("llm.agents.openAssistant"), { kind: "ghost", data: { laassist: a.name } })
       : actionBtn("test", tr("llm.test"), { ghost: true, title: tr("llm.testHint"), data: { latest: a.name } }),
     more: moreBtn(tr("llm.agents.actionsName", { name: a.name }), { data: { lamore: a.name } }),
     data: { larow: a.name },
@@ -306,6 +319,11 @@ async function openAgent(name: string | null, preset: AgentPreset | null = null)
   const secrets = input("laSecrets", (e.secrets || []).join(", "), "api-key, group:deploy");
   const secretsField = field({ label: tr("llm.agents.secrets"), control: secrets, hint: tr("llm.agents.secretsWhy") });
   const toolsWhy = h("span", { id: "laToolsWhy" });
+  // An assistant's own (SPEC §llm.assistant): whether operate calls run without asking.
+  // configure, exec, page and secret always ask.
+  const autoOperate = h("input", { id: "laAutoOperate", type: "checkbox", checked: (e.autoApprove || []).includes("operate") });
+  const assistPart = h("div", { id: "laAssist" },
+    checkField({ label: tr("llm.agents.autoApprove.operate"), control: autoOperate, hint: tr("llm.agents.autoApproveWhy") }));
   const report = h("input", { id: "laReport", type: "checkbox", checked: e.report !== false });
   const reportWhy = h("span", { id: "laReportWhy" });
   const err = hint("", { id: "laErr", bad: true, hidden: true, live: true });
@@ -377,6 +395,7 @@ async function openAgent(name: string | null, preset: AgentPreset | null = null)
     askPart.hidden = !asks;
     cliPart.hidden = asks;
     secretsField.hidden = r !== "builtin";
+    assistPart.hidden = r !== "swiss-assistant";
     concurrency.placeholder = asks ? "4" : "1";
     concurrencyWhy.textContent = asks ? tr("llm.agents.concurrencyWhyAsk") : tr("llm.agents.concurrencyWhyCli");
     model.placeholder = isPi ? tr("llm.agents.piModelPh") : tr("llm.agents.claudeModelPh");
@@ -420,6 +439,10 @@ async function openAgent(name: string | null, preset: AgentPreset | null = null)
       }
       const picked = EFFORTS.find((x) => x === effort.value);
       if (picked) next.effort = picked;
+      if (r === "swiss-assistant") {
+        // Only an opt-in to operate is written.
+        if (autoOperate.checked) next.autoApprove = ["operate"];
+      }
     } else {
       const m = model.value.trim();
       if (r === "pi" && !m.includes("/")) return tr("llm.agents.piNeedsModel");
@@ -464,6 +487,7 @@ async function openAgent(name: string | null, preset: AgentPreset | null = null)
         field({ label: tr("llm.agents.systemPrompt"), control: prompt, hint: promptWhy })),
       toolsField,
       secretsField,
+      assistPart,
       formCap(tr("llm.agents.capRun")),
       field({ label: tr("llm.agents.concurrency"), control: concurrency, hint: concurrencyWhy }),
       checkField({ label: tr("llm.agents.report"), control: report, hint: reportWhy }),
@@ -980,6 +1004,8 @@ function onClick(event: MouseEvent): void {
     return;
   }
   if (t.closest("[data-ladata]")) { location.hash = "#data"; return; }
+  const assist = t.closest<HTMLElement>("[data-laassist]");
+  if (assist) { openAssistant(assist.dataset.laassist || null); return; }
   const more = t.closest<HTMLElement>("[data-lamore]");
   if (more) {
     // The opening click must not reach document (the menu closes on outside clicks).

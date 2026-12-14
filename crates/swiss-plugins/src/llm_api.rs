@@ -67,6 +67,8 @@ pub(crate) const SSE_FRAMES: usize = 32;
 /// plugin serves on the bus, never a fresh one: a second store on the same directory would hold
 /// a second write lock, and its saves would publish unordered against the first store's.
 pub fn mount_with_analysis(state: Arc<LlmState>, services: Arc<RuntimeServices>, analysis: Arc<crate::analysis::AnalysisStore>, consoles: Arc<crate::db_consoles::ConsoleStore>) -> Router {
+    let assistant = crate::llm_assistant::Board::new();
+    assistant.serve_data(crate::llm_db::DataAsk::new(state.clone(), services.clone(), consoles.clone()));
     Router::new()
         .route("/api/llm/status", get(status))
         .route("/api/llm/tools", get(tool_definitions))
@@ -79,6 +81,14 @@ pub fn mount_with_analysis(state: Arc<LlmState>, services: Arc<RuntimeServices>,
         .route("/api/llm/agents/test/steer", post(agent_test_steer))
         .route("/api/llm/agents/test/steer/withdraw", post(agent_test_withdraw))
         .route("/api/llm/agents/run/stream", post(crate::llm_run::stream))
+        .route("/api/llm/assistant/calls/{id}", post(crate::llm_assistant::decide))
+        .route("/api/llm/assistant/requests/{id}", get(crate::llm_assistant::secret_request))
+        .route("/api/llm/assistant/stream", post(crate::llm_assistant::window::stream))
+        .route("/api/llm/assistant/conversation", get(crate::llm_assistant::window::conversation))
+        .route("/api/llm/assistant/conversations", get(crate::llm_assistant::window::conversations))
+        .route("/api/llm/assistant/context", get(crate::llm_assistant::window::context))
+        .route("/api/llm/assistant/reopen", post(crate::llm_assistant::window::reopen))
+        .route("/api/llm/assistant/compact", post(crate::llm_assistant::window::compact))
         .route("/api/llm/db/stream", post(crate::llm_db::stream))
         .route("/api/llm/db/conversation", get(crate::llm_db::open_conversation))
         .route("/api/llm/db/conversations", get(crate::llm_db::conversations))
@@ -102,6 +112,7 @@ pub fn mount_with_analysis(state: Arc<LlmState>, services: Arc<RuntimeServices>,
         .layer(Extension(services))
         .layer(Extension(analysis))
         .layer(Extension(consoles))
+        .layer(Extension(assistant))
 }
 
 pub(crate) fn bad(message: impl AsRef<str>) -> Response {
@@ -168,7 +179,8 @@ fn ms_since(started: Instant) -> u64 {
 }
 
 /// Every runtime's tool vocabulary, the checkboxes an agent's `tools` picks from.
-const RUNTIMES: [Runtime; 5] = [Runtime::Builtin, Runtime::Chat, Runtime::Claude, Runtime::Pi, Runtime::Db];
+const RUNTIMES: [Runtime; 6] =
+    [Runtime::Builtin, Runtime::Chat, Runtime::Claude, Runtime::Pi, Runtime::Db, Runtime::Assistant];
 
 /// Each runtime's tools; a db tool also says which kind of connection it serves (`on`: sql,
 /// mongo or redis), so the Data page names only the four of the connection in front.
@@ -289,7 +301,7 @@ async fn status(State(state): State<Arc<LlmState>>) -> Response {
             // a Claude Code (it gets the OTEL env), nobody otherwise.
             let reports = match (telemetry_on && a.report, a.runtime) {
                 (false, _) => "off",
-                (true, Runtime::Builtin | Runtime::Chat | Runtime::Db) => "swiss",
+                (true, Runtime::Builtin | Runtime::Chat | Runtime::Db | Runtime::Assistant) => "swiss",
                 (true, Runtime::Claude) => "child",
                 (true, Runtime::Pi) => "off",
             };
@@ -317,6 +329,9 @@ async fn status(State(state): State<Arc<LlmState>>) -> Response {
                     // The grant as written, and the stored names it reaches now.
                     shown["secrets"] = json!(a.secrets);
                     shown["secretsInForce"] = json!(swiss_core::secure::secretstore::granted(&a.secrets).into_iter().map(|(name, _)| name).collect::<Vec<_>>());
+                }
+                if a.runtime == Runtime::Assistant {
+                    shown["autoApprove"] = json!(a.auto_approve);
                 }
             } else {
                 shown["command"] = json!(a.command);
@@ -688,8 +703,8 @@ async fn agent_test(State(state): State<Arc<LlmState>>, Extension(services): Ext
         Ok(agent) => agent,
         Err(err) => return bad(err),
     };
-    if !agent.runtime.serves_tasks() {
-        return bad(format!("{name} is a DB agent: it serves the Data page alone; ask it there, on a connection"));
+    if let Some(why) = agent.consumer_refusal() {
+        return bad(why);
     }
     let config = state.config();
     if !agent.runtime.asks_provider() {
@@ -886,8 +901,8 @@ async fn agent_test_stream(State(state): State<Arc<LlmState>>, Extension(service
         Ok(agent) => agent,
         Err(err) => return bad(err),
     };
-    if !agent.runtime.serves_tasks() {
-        return bad(format!("{name} is a DB agent: it serves the Data page alone; ask it there, on a connection"));
+    if let Some(why) = agent.consumer_refusal() {
+        return bad(why);
     }
     // A spawned runtime has no wire to stream: the blocking Test answers it whole.
     if !agent.runtime.asks_provider() {
@@ -1044,7 +1059,12 @@ async fn stateless_test(
 /// STAYS OPEN - the reader continues or closes it; unresolved shapes need a
 /// close or New. A known but idle run cancels nothing ({cancelled:false});
 /// an unknown id is a plain 404.
-async fn agent_test_cancel(State(state): State<Arc<LlmState>>, Extension(services): Extension<Arc<RuntimeServices>>, bytes: Bytes) -> Response {
+async fn agent_test_cancel(
+    State(state): State<Arc<LlmState>>,
+    Extension(services): Extension<Arc<RuntimeServices>>,
+    Extension(board): Extension<Arc<crate::llm_assistant::Board>>,
+    bytes: Bytes,
+) -> Response {
     let body = match body_of(&bytes, &["runId"]) {
         Ok(body) => body,
         Err(why) => return bad(why),
@@ -1052,6 +1072,7 @@ async fn agent_test_cancel(State(state): State<Arc<LlmState>>, Extension(service
     let Some(run_id) = body.get("runId").and_then(Value::as_i64) else {
         return bad("runId must be an integer");
     };
+    board.cancel_run(run_id);
     if let Some(cancel) = state.seat_of(run_id) {
         cancel.request();
         crate::llm_shell::cancel_conversation(&services.runs, run_id).await;
@@ -1098,8 +1119,8 @@ fn steer_idle() -> Response {
 /// the model reads them after the round's tool answers; the stream's `steer` frame,
 /// under the same id, says they went in. A run not in flight, or whose loop has ended,
 /// is 409 `idle`, and a full inbox 409 `full`: the reader keeps the words and sends
-/// them as the next turn.
-async fn agent_test_steer(State(state): State<Arc<LlmState>>, bytes: Bytes) -> Response {
+/// them as the next turn. Assistant input also passes the prompt's credential check.
+pub(crate) async fn agent_test_steer(State(state): State<Arc<LlmState>>, bytes: Bytes) -> Response {
     let body = match body_of(&bytes, &["runId", "id", "text"]) {
         Ok(body) => body,
         Err(why) => return bad(why),
@@ -1114,7 +1135,12 @@ async fn agent_test_steer(State(state): State<Arc<LlmState>>, bytes: Bytes) -> R
         Ok(None) => return bad("text is required"),
         Err(why) => return bad(why),
     };
-    let Some(steer) = state.steer_of(run_id) else { return steer_idle() };
+    let Some((seat, steer)) = state.steer_of(run_id) else { return steer_idle() };
+    if seat.ends_with(crate::llm_assistant::SEAT_SUFFIX) {
+        if let Some(refused) = crate::llm_assistant::secrets::prompt_refusal(&text) {
+            return refused.response();
+        }
+    }
     match steer.post(&id, &text) {
         Ok(()) => ok(json!({ "ok": true, "queued": true })),
         Err(swiss_llm::history::SteerRefused::Closed) => steer_idle(),
@@ -1137,7 +1163,7 @@ async fn agent_test_withdraw(State(state): State<Arc<LlmState>>, bytes: Bytes) -
         Ok(ids) => ids,
         Err(why) => return bad(why),
     };
-    let withdrawn = state.steer_of(run_id).is_some_and(|steer| steer.withdraw(&id));
+    let withdrawn = state.steer_of(run_id).is_some_and(|(_, steer)| steer.withdraw(&id));
     ok(json!({ "ok": true, "withdrawn": withdrawn }))
 }
 
@@ -1534,7 +1560,8 @@ pub(crate) mod tests {
             "embedding": { "provider": "local", "model": "bge-m3", "dimensions": 1024 },
             "agents": {
                 "distiller": { "provider": "local", "maxTurns": 8, "tools": ["sync", "read"] },
-                "cc": { "runtime": "claude", "command": "swiss-no-such-binary", "systemPrompt": "Prefer Grep." }
+                "cc": { "runtime": "claude", "command": "swiss-no-such-binary", "systemPrompt": "Prefer Grep." },
+                "desk": { "runtime": "swiss-assistant", "provider": "local", "autoApprove": ["operate"] }
             },
             "telemetry": { "protocol": "grpc", "endpoint": "http://127.0.0.1:4317", "enabled": false }
         }))
@@ -1615,6 +1642,12 @@ pub(crate) mod tests {
             ("save_memory", ""),
             ("delete_memory", ""),
         ]);
+        let desk = agents.iter().find(|a| a["name"] == "desk").expect("desk");
+        assert_eq!((desk["runtime"].as_str(), desk["reports"].as_str()), (Some("swiss-assistant"), Some("off")));
+        assert!(desk.get("toolMode").is_none(), "an assistant has one way to call tools: {desk}");
+        assert_eq!(desk["autoApprove"], json!(["operate"]));
+        assert!(desk["systemPromptDefault"].as_str().unwrap_or_default().contains("swiss_secret_request"), "{desk}");
+        assert_eq!(body["catalog"]["swiss-assistant"], json!([]));
         assert_eq!(body["defaultPrompts"]["builtin"], distiller["systemPromptDefault"]);
         assert_eq!((&body["defaultPrompts"]["claude"], &body["defaultPrompts"]["pi"]), (&Value::Null, &Value::Null));
         assert!(body["catalog"]["pi"][0]["summary"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1653,6 +1686,9 @@ pub(crate) mod tests {
         assert!(body["error"].as_str().unwrap_or_default().contains("llm-test-key"), "{body}");
         let (status, _) = call(&app, "POST", "/api/llm/agents/test", Some(json!({ "agent": "nope" }))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, body) = call(&app, "POST", "/api/llm/agents/test", Some(json!({ "agent": "desk" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap_or_default().contains("assistant agent"), "{body}");
         let (status, body) = call(&app, "POST", "/api/llm/agents/test", Some(json!({ "agent": "cc" }))).await;
         assert_eq!((status, body["ok"].as_bool()), (StatusCode::OK, Some(false)));
         assert!(body["error"].as_str().unwrap_or_default().contains("not found"), "{body}");

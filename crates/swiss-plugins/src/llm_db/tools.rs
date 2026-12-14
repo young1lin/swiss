@@ -475,6 +475,8 @@ pub struct DbTools {
     pub(super) conn: String,
     pub(super) kind: DbKind,
     pub(super) page: Option<mpsc::Sender<Event>>,
+    /// A second listener to every page frame, as JSON: a data_ask's caller (see super::ask).
+    pub(super) tap: Option<mpsc::UnboundedSender<Value>>,
     /// Only changed references; persisted with a proven canonical user turn, never separately.
     pub(super) references: Option<Value>,
     /// The most rows or documents a run brings back when it sets no limit of its own; a
@@ -507,7 +509,7 @@ impl DbTools {
             analysis: None,
             consoles: None,
             saved_console: None,
-            catalog, conn: conn.to_string(), kind, page, references: None, limit: RUN_LIMIT, db: None, memory: DbMemory::of(conn),
+            catalog, conn: conn.to_string(), kind, page, tap: None, references: None, limit: RUN_LIMIT, db: None, memory: DbMemory::of(conn),
             writes: Writes::Staged, tabs: Vec::new(), tabs_partial: false, target: None,
         }
     }
@@ -593,6 +595,9 @@ impl DbTools {
                     frame["console"] = json!(saved);
                 }
             }
+        }
+        if let Some(tap) = &self.tap {
+            let _ = tap.send(frame.clone());
         }
         if let Some(page) = &self.page {
             // A reader that went away is the loop's cancel to notice, not this call's failure.

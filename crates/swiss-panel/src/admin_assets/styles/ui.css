@@ -605,6 +605,7 @@
     .fl-io-body { max-height: var(--fl-io-h); overflow: auto; padding: var(--s1) var(--s3) var(--s2); }
     .fl-io-body pre.jv, .fl-io-body pre.logs { padding: 0; background: none; box-shadow: none; border-radius: 0; max-height: none; overflow: visible; font-family: var(--code-font); font-size: var(--f-label); line-height: 1.6; color: var(--code-fg); }
     .fl-io-body .btn { margin-top: var(--s2); }
+    /* flowCalls: the calls a step made (a program's tool calls), one quiet line each, the state its dot. */
     /* A sheet's head over a flow (flowHead): its fact lines stacked, a step apart. */
     .fl-head { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) 0 var(--s2); }
     /* Facts on one line (factLine): a head's state, its agent, its cost - dot-joined, wrapping
@@ -647,6 +648,8 @@
     .tc-text { margin-top: var(--s1); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--f-body); color: var(--text); }
     .tc-text.mono { font-family: var(--mono); font-size: var(--f-label); }
     .tc-text.dim { color: var(--text-3); }
+    /* Text set straight in a card (the secret dialog's why) reads in a row's padding, not on the edge. */
+    .group > .tc-text { margin-top: 0; padding: var(--s2) var(--s4); }
     .tc-md { margin-top: var(--s1); font-size: var(--f-body); }
     .tc-md > :first-child { margin-top: 0; }
     .tc-md > :last-child { margin-bottom: 0; }
@@ -804,7 +807,9 @@
     /* ui/form.ts pair(): two fields side by side, wherever the pair sits. It used to be a grid only
        under .form or as a direct child of .sheet-body, so a pair one div deeper (the Add sheet's
        generated fields, SPEC §panel.pages) stacked its halves with no gap between them. */
-    .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); align-items: start; }
+    /* minmax(0, 1fr): a bare 1fr floors a column at its content, so a select with a long
+       option (the Agents sheet's Runtime) took the row and squeezed its pair to a word wide. */
+    .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
     .form-actions { display: flex; align-items: center; gap: var(--s3); padding-top: var(--s1); }
     /* ui/form.ts editList(): a list the form edits in place (a provider's models), one line per
        item on one grid - the item's own field first and widest, then its controls in columns
@@ -866,7 +871,11 @@
     /* ...and such a row is a flex row. Left inline, the glyph touched its label and the dot - a
        sized span - drew no box at all: every Data overflow row with held edits looked clean
        (SPEC §data.tabs to SPEC §panel.ui, where the gallery's menu demo showed it). */
-    .menu button:has(> .ic, > .db-tab-dot) { display: flex; align-items: center; gap: var(--s2); }
+    .menu button:has(> .ic, > .db-tab-dot, > .menu-value) { display: flex; align-items: center; gap: var(--s2); }
+    /* A picker's root row (SPEC §panel.ui): its label, the value it holds muted and pushed to the
+       end, then the chevron - DSH's Model / Effort rows. A long value gives way, never the label. */
+    .menu button .menu-label { flex: none; }
+    .menu button .menu-value { margin-left: auto; padding-left: var(--s4); min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
     /* The held-edits dot (SPEC §data.tabs): buffered writes are a STATE, so they get the dot (rule 10) -
        amber for "held, not written", the count in its title. A Data tab carries it, and so does
        the popupMenu row standing in for that tab (its item's `dot`), trailing the label. */
@@ -996,6 +1005,44 @@
     .btn.to-top:hover { color: var(--text); background: color-mix(in srgb, var(--hover), var(--card)); }
     .btn.to-top .ic { width: var(--ic-m); height: var(--ic-m); }
     @media (prefers-reduced-motion: reduce) { .btn.to-top { transition: none; } }
+    /* The floating dock (floatDock, SPEC §panel.ui): a round button over every page, fixed on
+       <body>, and the window it opens beside it. The script places both (left/right, top,
+       bottom, width, height); a drag moves the button, and the window's grips resize it: its
+       inner side the width, its top the height, the corner between them both.
+       Above the pages and the back-to-top (20), under the menus (30), the backdrop (40) and the
+       toast (50), so a menu opened from the window still draws over it. Under 600px the window
+       is a bottom sheet. */
+    .btn.float-btn {
+      position: fixed; z-index: 25; touch-action: none;
+      width: calc(var(--s8) + var(--s3)); height: calc(var(--s8) + var(--s3)); padding: 0; border-radius: 50%;
+      background: var(--card); color: var(--text-2); box-shadow: var(--shadow-pop); cursor: grab;
+    }
+    .btn.float-btn:hover { color: var(--text); background: color-mix(in srgb, var(--hover), var(--card)); }
+    .btn.float-btn.on { color: var(--accent); }
+    .btn.float-btn.dragging { cursor: grabbing; }
+    .btn.float-btn .ic { width: var(--ic-m); height: var(--ic-m); }
+    .float-win {
+      position: fixed; z-index: 26; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+      background: var(--sidebar); border-radius: var(--r-card); box-shadow: var(--shadow-pop);
+    }
+    .float-win > :not(.float-grip) { flex: 1; min-height: 0; }
+    .float-win > .chat-pane { width: auto; border-left: 0; }
+    .float-win.resizing { user-select: none; }
+    .float-grip { position: absolute; z-index: 1; touch-action: none; }
+    .float-side { top: var(--s4); bottom: var(--s4); width: calc(var(--s1) * 1.5); cursor: ew-resize; }
+    .float-win[data-side="right"] .float-side { left: 0; }
+    .float-win[data-side="left"] .float-side { right: 0; }
+    .float-win[data-side="right"] .float-side:is(:hover, .on) { box-shadow: inset 2px 0 0 var(--accent); }
+    .float-win[data-side="left"] .float-side:is(:hover, .on) { box-shadow: inset calc(-1 * 2px) 0 0 var(--accent); }
+    .float-top { top: 0; left: var(--s4); right: var(--s4); height: calc(var(--s1) * 1.5); cursor: ns-resize; }
+    .float-top:is(:hover, .on) { box-shadow: inset 0 2px 0 var(--accent); }
+    .float-corner { top: 0; z-index: 2; width: var(--s4); height: var(--s4); border: 2px solid transparent; }
+    .float-win[data-side="right"] .float-corner { left: 0; cursor: nwse-resize; border-top-left-radius: var(--r-card); }
+    .float-win[data-side="left"] .float-corner { right: 0; cursor: nesw-resize; border-top-right-radius: var(--r-card); }
+    .float-win[data-side="right"] .float-corner:is(:hover, .on) { border-top-color: var(--accent); border-left-color: var(--accent); }
+    .float-win[data-side="left"] .float-corner:is(:hover, .on) { border-top-color: var(--accent); border-right-color: var(--accent); }
+    .float-win.sheet { left: 0; right: 0; bottom: 0; width: auto; height: 70vh; border-radius: var(--r-card) var(--r-card) 0 0; }
+    .float-win.sheet .float-grip { display: none; }
     /* The grip (grip, SPEC §panel.ui): the edge between two panes, no size of its own. Its hit
        area straddles the edge; a line in the accent shows under the pointer and while held (a
        y edge keeps a short pill in between, so a stretchable editor reads as one). A foldable
@@ -1049,6 +1096,9 @@
     @container chat (max-width: 22.5rem) { .chat-heading > .sec-cap { display: none; } }
     .chat-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--f-label); }
     .chat-tools { flex: none; display: flex; align-items: center; gap: var(--s1); margin-left: auto; }
+    /* A ghost button the pane turns off keeps no card under it (2026-11-21: the head's grey
+       squares read as broken). */
+    .chat-pane .btn.ghost:disabled { background: none; }
     .chat-tools select, .chat-heading select { min-width: 0; max-width: calc(var(--chat-pane-w) / 3); }
     .chat-heading > .dd { flex: 0 1 auto; max-width: 40%; }
     .chat-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s2) var(--s3); }
@@ -1059,7 +1109,8 @@
        the ceiling, a scroll past it. No drag handle: the words size it. */
     .chat-editor { min-width: 0; border: 1px solid var(--sep); border-radius: var(--r-card); background: var(--field); }
     .chat-editor:focus-within { border-color: var(--accent); }
-    .chat-editor > textarea { width: 100%; resize: none; max-height: 40vh; overflow-y: auto; padding: var(--s3); border: 0; background: transparent; box-shadow: none; }
+    /* The reader's words in the body face, not the global textarea's mono (made for code). */
+    .chat-editor > textarea { width: 100%; resize: none; max-height: 40vh; overflow-y: auto; padding: var(--s3); border: 0; background: transparent; box-shadow: none; font-family: var(--sans); font-size: var(--f-body); line-height: 1.5; }
     .chat-editor > textarea:focus { outline: none; box-shadow: none; }
     /* The box's commands (chatCommands): a "/" at its start lists them on a floating card above
        the compose area, over the conversation's end - one quiet line each, the name in mono with
@@ -1089,18 +1140,26 @@
     .chat-acts > .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chat-acts > .btn.icon.primary { flex: none; width: var(--s8); height: var(--s8); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 88%, black); }
     .chat-acts > .btn.icon.primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 76%, black); }
+    .chat-acts .btn[data-access="full"] { color: var(--amber); }
+    /* The model pick's face: the effort muted after the model, and the first to give way. */
+    .pick-effort { color: var(--text-3); }
+    .chat-acts > .btn > .pick-effort { flex-shrink: 1000; }
     .chat-note { flex: 1; min-width: 0; color: var(--text-3); font-size: var(--f-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* The conversation's account (chatStats): one quiet line under the actions - the activity and
        the tokens at its start, the context ring at its end, warning in amber, then red, as the
        next request nears the budget; its panel a card above the line: the share, a bar of what
        fills it, a row each, the caller's note. */
-    .chat-stats { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s1) var(--s3); min-width: 0; color: var(--text-3); font-size: var(--f-label); }
-    .chat-stat, .chat-ctx { flex: none; display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; max-width: 100%; padding: 1px var(--s2); border: 0; border-radius: var(--r-row); background: none; color: var(--text-3); font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+    .chat-stats { position: relative; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: var(--s1) var(--s3); min-width: 0; color: var(--text-3); font-size: var(--f-label); }
+    .chat-stat, .chat-ctx { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; max-width: 100%; padding: 1px var(--s2); border: 0; border-radius: var(--r-row); background: none; color: var(--text-3); font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
     .chat-stat > .ic, .chat-pop-label > .ic { flex: none; }
     .chat-stat:hover:not(:disabled), .chat-stat[aria-expanded="true"], .chat-ctx:hover, .chat-ctx[aria-expanded="true"] { background: var(--hover); color: var(--text-2); }
     .chat-stat:disabled { cursor: default; }
     .chat-stat-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .chat-stat-sep { margin: 0 var(--s1); color: var(--sep); }
+    .chat-ctx { flex: none; }
+    /* The line never wraps (2026-11-21: in the assistant's window it broke in two, the ring
+       alone under it): a narrow pane keeps each pill's first reading, the title the whole. */
+    @container chat (max-width: 36rem) { .chat-stat-sep, .chat-stat-second { display: none; } }
     .chat-ring { flex: none; width: var(--ic-m); height: var(--ic-m); }
     .chat-ring-track { fill: none; stroke: var(--sep); }
     .chat-ring-fill { fill: none; stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray .2s; }
@@ -1119,6 +1178,16 @@
     .chat-pop-rows dt { display: inline-flex; align-items: center; gap: var(--s2); }
     .chat-pop-rows dd { color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
     .chat-pop-note { margin: var(--s2) 0 0; color: var(--text-3); }
+    .chat-pop-act { width: 100%; margin-top: var(--s3); justify-content: center; }
+    /* A flow nested under one step's line (flowNest): the db agent's steps under data_ask, set in
+       to that step's title. */
+    .fl-nest { padding-left: calc(var(--fl-lead) + var(--s3)); }
+    /* An ask card under its tool's line (assistant/approval.ts): the head, the body, the
+       actions, a breath apart inside the card; settled, one line. */
+    .group > [data-ask] { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); }
+    .group > [data-ask] > div:not([class]) { display: grid; gap: var(--s2); min-width: 0; }
+    .group > [data-ask] > div:not([class]):empty { display: none; }
+    .group > [data-ask] .form-actions { padding-top: 0; }
     .chat-ctx-bar { display: flex; height: var(--s1); margin-bottom: var(--s2); border-radius: 2px; background: var(--sep-soft); overflow: hidden; }
     .chat-ctx-seg { flex: none; height: 100%; }
     .chat-ctx-key { flex: none; width: var(--s2); height: var(--s2); border-radius: 2px; }
@@ -1251,7 +1320,7 @@
     .md .md-codebox:hover > .copy-btn, .md .md-codebox:focus-within > .copy-btn, .md .md-codebox > .copy-btn[data-copied] { opacity: 1; }
     @media (hover: none) { .md .md-codebox > .copy-btn { opacity: 1; } }
     .md hr { margin: var(--s4) 0; border: 0; border-top: 1px solid var(--sep-soft); }
-    .md a { color: var(--accent-text); text-underline-offset: 2px; }
+    .md a { color: var(--accent); text-underline-offset: 2px; }
     .md .md-table { overflow-x: auto; }
     .md table { border-collapse: collapse; font-size: var(--f-label); }
     .md th, .md td { padding: var(--s1) var(--s2); border: 1px solid var(--sep-soft); text-align: left; vertical-align: top; }

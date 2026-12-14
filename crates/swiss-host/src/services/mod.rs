@@ -49,6 +49,7 @@ pub mod process;
 pub mod remote;
 pub mod runs;
 pub mod shell;
+pub mod tools;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,6 +61,7 @@ use crate::services::process::Supervisor;
 use crate::services::remote::RemoteTransportRegistry;
 use crate::services::runs::RunCoordinator;
 use crate::services::shell::ShellRegistry;
+use crate::services::tools::ToolRegistry;
 
 /// What the boot knows about this instance (SPEC §process.apps): the port it serves, and
 /// whether a detaching `swiss start` spawned it — read from the SWISS_SPAWNER attribution
@@ -135,6 +137,9 @@ pub struct RuntimeServices {
     /// on start and drop them on stop. The stamp is injected so a test bus carries
     /// an empty one and the gateway carries the panel's.
     pub bus: Arc<swiss_bus::Bus>,
+    /// The assistant's tools (SPEC §host.tools). Declarations are collected at
+    /// registration; the composition binds the gateway router after it is built.
+    pub tools: Arc<ToolRegistry>,
 }
 
 impl RuntimeServices {
@@ -151,8 +156,10 @@ impl RuntimeServices {
         // The bus exists before the coordinator: HOST.RUNS publishes on it
         // (SPEC §host.actions: Run events).
         let bus = swiss_bus::Bus::new(stamp);
+        let runs = RunCoordinator::new(actions.clone(), bus.clone());
         Arc::new(RuntimeServices {
-            runs: RunCoordinator::new(actions.clone(), bus.clone()),
+            tools: ToolRegistry::new(runs.clone()),
+            runs,
             actions,
             supervisor: Supervisor::new(Arc::clone(&children)),
             catalog: Arc::new(CatalogRegistry::new()),
@@ -172,6 +179,9 @@ impl RuntimeServices {
     /// Returns how many runs were still in flight. The bus wait returns as soon as
     /// the links have gone (SPEC §bus.link).
     pub async fn shutdown(&self) -> usize {
+        // The bound router reaches this registry through /api/tools. Drop it before the
+        // rest of teardown so that cycle does not outlive the process (SPEC §host.tools).
+        self.tools.unbind();
         self.bus.shutdown().await;
         self.runs.shutdown_all().await
     }

@@ -125,6 +125,7 @@ impl PluginFactory for LanePlugin {
             // holder would run on unqueued until it reconnects.
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: crate::assistant_tools::lane_tools(),
         }
     }
 

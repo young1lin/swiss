@@ -67,11 +67,12 @@ describe("admin panel assets", () => {
     // i-rotate-cw, i-upload, with the three notes that say why a pair may not share one), and the
     // transcript's speaker marks (SPEC §llm: i-user, i-bot, where the role words were), and the
     // interface size (SPEC §panel.scale: its three-line pre-paint step, i-text-size and the header
-    // button) — still small, still no markup. The Apache-2.0 banner is stripped
+    // button), and the assistant's access pick (SPEC §panel.assistant: i-shield for Ask first,
+    // i-shield-alert for Full access) — still small, still no markup. The Apache-2.0 banner is stripped
     // before counting: it is a fixed licence cost, not shell content, and it must never buy
     // anyone headroom.
     const shellBody = shell.replace(/^<!--[\s\S]*?-->\s*/, "");
-    expect(shellBody.split("\n").length).toBeLessThan(207);
+    expect(shellBody.split("\n").length).toBeLessThan(209);
   });
 
   it("links the whole module graph: every import resolves to a file that exports the name", () => {

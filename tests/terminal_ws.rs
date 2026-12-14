@@ -227,6 +227,7 @@ async fn rig(tag: &str, terminal_config: Value) -> Rig {
 
     let terminal_state = swiss_plugins::terminal_api::TerminalState::new();
     let mut host = swiss_host::host::PluginHost::new(config_store);
+    host.set_tools(services.tools.clone());
     let deps = swiss::builtin::BuiltinDeps {
         registry,
         managed,
@@ -999,6 +1000,7 @@ async fn disabled_rig(tag: &str, raw: Value) -> Rig {
 
     let terminal_state = swiss_plugins::terminal_api::TerminalState::new();
     let mut host = swiss_host::host::PluginHost::new(config_store);
+    host.set_tools(services.tools.clone());
     let deps = swiss::builtin::BuiltinDeps {
         registry,
         managed,

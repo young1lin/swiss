@@ -876,6 +876,19 @@ mod tests {
     }
 
     #[test]
+    fn the_swiss_skill_names_exact_tools_and_the_assistant() {
+        assert!(SKILL_MD.contains("Exact calls and the assistant"));
+        assert!(SKILL_MD.contains("swiss tool"));
+        assert!(SKILL_MD.contains("swiss agent run"));
+        assert!(SKILL_MD.contains("swiss secret set"));
+        assert!(SETUP_MD.contains("## Exact calls and the assistant"));
+        assert!(SETUP_MD.contains("swiss tool call"));
+        assert!(SETUP_MD.contains("swiss agent run --agent"));
+        assert!(SETUP_MD.contains("swiss secret ask --request"));
+        assert!(SETUP_MD.contains("never in the prompt"));
+    }
+
+    #[test]
     fn the_swiss_skill_points_at_setup_md() {
         assert!(SKILL_MD.contains("disable-model-invocation: true"));
         assert!(SKILL_MD.contains("SETUP.md"));

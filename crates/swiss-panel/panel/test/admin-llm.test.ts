@@ -73,8 +73,10 @@ const CATALOG: Record<string, Array<{ name: string; summary: string }>> = {
   claude: [{ name: "Read", summary: "r" }, { name: "Grep", summary: "g" }, { name: "Glob", summary: "f" }],
   pi: [{ name: "read", summary: "r" }, { name: "grep", summary: "g" }, { name: "find", summary: "f" }, { name: "ls", summary: "l" }],
   db: [{ name: "list_tables", summary: "t" }, { name: "describe_table", summary: "d" }, { name: "run_sql", summary: "r" }, { name: "stage_sql", summary: "s" }],
+
+  "swiss-assistant": [],
 };
-const DEFAULT_PROMPTS: Record<string, string | null> = { builtin: DEFAULT_PROMPT, chat: DEFAULT_PROMPT, claude: null, pi: null, db: DB_PROMPT };
+const DEFAULT_PROMPTS: Record<string, string | null> = { builtin: DEFAULT_PROMPT, chat: DEFAULT_PROMPT, claude: null, pi: null, db: DB_PROMPT, "swiss-assistant": DEFAULT_PROMPT };
 
 function initialRow(): Row {
   return {
@@ -1430,6 +1432,16 @@ describe("the LLM plugin - Agents", () => {
     ]);
     await click("#laSave");
     expect((puts()[0].agents as Body).data).toEqual({ runtime: "db", provider: "glm", effort: "medium" });
+  });
+
+  it("an assistant's tools are its modules': the row says so rather than no tools, and opens to why", async () => {
+    row.agents = { ...row.agents, desk: { runtime: "swiss-assistant", provider: "glm" } };
+    await agents.mount();
+    const col = [...document.querySelectorAll<HTMLElement>("[data-larow=desk] .lrow-col")].find((c) => c.textContent === "the modules' tools");
+    expect(col, "the tools column names the modules").toBeTruthy();
+    expect(col!.title).toBe("The tools of every module that is on, frozen when a conversation opens.");
+    expect(text("[data-larow=desk]")).not.toContain("no tools");
+    expect(text("[data-larow=desk] .lrow-detail")).toContain("The tools of every module that is on");
   });
 
   it("sent from the Data page to make one, the Add sheet opens once, preset to the db runtime and named db", async () => {

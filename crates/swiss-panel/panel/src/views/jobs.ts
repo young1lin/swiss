@@ -17,7 +17,7 @@
 import { $ } from "../util.js";
 import { fill } from "../h.js";
 import { jobsChipText, loadJobs } from "../polling.js";
-import { patchJobs, probeJobs } from "../jobs.js";
+import { openRunsSheet, patchJobs, probeJobs } from "../jobs.js";
 import { busOn } from "../bus/bus.js";
 import { coalescedRead } from "../bus/live.js";
 import { Module, NoticeSchema } from "../bus/pb/swiss/bus/v1/bus_pb.js";
@@ -25,7 +25,9 @@ import { HostSub, RunChangedSchema, RunsId } from "../bus/pb/swiss/bus/v1/host_p
 import type { RunChanged } from "../bus/pb/swiss/bus/v1/host_pb.js";
 import { JobsListId, JobsSub } from "../bus/pb/swiss/bus/v1/jobs_pb.js";
 import { pluginInventory } from "../page-registry.js";
-import { clearJobsView } from "../job-state.js";
+import { clearJobsView, jobRows } from "../job-state.js";
+import type { PageAction } from "../types/dom.js";
+import { markRow, nameInput, notListed, openAction, showAction } from "../assistant/page-actions.js";
 import { tr } from "../i18n.js";
 import { emptyNode } from "../ui/page.js";
 
@@ -72,6 +74,28 @@ export function refresh() { return loadJobs(); }
 /** Relative last/next, from the rows already held. No request (SPEC §jobs.panel). */
 export function clock(): void { patchJobs(); }
 export function countText() { return jobsChipText(); }
+
+/** SPEC §panel.assistant Page hooks: the jobs with their trigger and last run, never a command
+ *  or its environment; open marks one, history opens its runs. Run and edit stay the human's. */
+export function agentContext(): Record<string, unknown> {
+  return {
+    jobs: jobRows().map((j) => ({
+      name: j.name, ...(j.title ? { title: j.title } : {}), enabled: j.enabled, trigger: j.trigger ?? null,
+      running: j.running, lastOk: j.lastOk ?? null, lastRunAt: j.lastRunAt ?? null, nextDueAt: j.nextDueAt ?? null, group: j.group,
+    })),
+  };
+}
+export function agentActions(): PageAction[] {
+  return [
+    openAction("job", () => jobRows().map((j) => j.name), (name) => markRow("job", name)),
+    showAction("history", "Open one job's run history on this page, for the human to read.", nameInput("job"), async (input) => {
+      const name = typeof input.name === "string" ? input.name : "";
+      if (!jobRows().some((j) => j.name === name)) throw notListed("job", name);
+      await openRunsSheet(name);
+      return { opened: name };
+    }),
+  ];
+}
 export function unmount() {
   clearJobsView();
   if (stopList) stopList();

@@ -769,12 +769,14 @@ export function argLine(args: string): string {
 }
 
 /** A tool step's line: the call's own description when it gives one - prose, what the agent
- *  meant the call to do - else its arguments on one line. The opened step keeps the command. */
+ *  meant the call to do - else the question it asks (data_ask's), else its arguments on one
+ *  line. The opened step keeps the command. */
 export function stepLine(args: string): Pick<FlowStep, "summary" | "summaryMono"> {
   let said = "";
   try {
     const v: unknown = JSON.parse(args);
-    const d = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>).description : null;
+    const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    const d = typeof o?.description === "string" && o.description.trim() ? o.description : o?.question;
     if (typeof d === "string") said = d.replace(/\s+/g, " ").trim();
   } catch {
     // Not JSON: the arguments read as text below.

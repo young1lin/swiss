@@ -40,7 +40,14 @@ and a change that weakens any line of it is a security change whatever else it d
   log, an API answer, an error message or a run record;
 - a proc/HTTP MCP definition, a job command or a remote target escape the process boundary
   the definition declares;
-- a sealed state file be opened on a machine other than the one that sealed it.
+- a sealed state file be opened on a machine other than the one that sealed it;
+- words a tool answered or a page showed steer the assistant (prompt injection) into changing
+  the gateway, running a command or reading a secret. The controls: every tool's effect class
+  (§host.tools); a parked call the human approves, with Full access allowing
+  `operate`, `configure` and `exec` for that window send (§llm.assistant); remembered approval
+  limited to `operate` and secret requests always asking the human; `assistant.self` (no
+  call changes an assistant agent's power); the window shows the model's reasons as plain text
+  only; and no admin MCP.
 
 **Out of scope:** an attacker who already runs code as the same user on the same machine (that
 user owns the seal key by construction), and anything reachable only by deliberately widening

@@ -124,6 +124,94 @@ export function trn(n        , one        , other        , vars                 
  *  freezes a translation at module-eval time. */
 export function tk(key        )         { return key; }
 
+/** Labels for the assistant's tools (SPEC §host.tools). The declaration's English
+ *  label is the fallback; the panel says the key in the reader's language. A name
+ *  this build does not declare passes through. */
+const TOOL_LABELS                         = {
+  swiss_status: tk("assistant.tool.swiss_status"),
+  swiss_module_enable: tk("assistant.tool.swiss_module_enable"),
+  swiss_module_disable: tk("assistant.tool.swiss_module_disable"),
+  swiss_secret_list: tk("assistant.tool.swiss_secret_list"),
+  swiss_secret_delete: tk("assistant.tool.swiss_secret_delete"),
+  swiss_logs: tk("assistant.tool.swiss_logs"),
+  swiss_runs: tk("assistant.tool.swiss_runs"),
+  swiss_run_output: tk("assistant.tool.swiss_run_output"),
+  swiss_run_cancel: tk("assistant.tool.swiss_run_cancel"),
+  swiss_skills: tk("assistant.tool.swiss_skills"),
+  swiss_update_check: tk("assistant.tool.swiss_update_check"),
+  swiss_config_schema: tk("assistant.tool.swiss_config_schema"),
+  swiss_config_show: tk("assistant.tool.swiss_config_show"),
+  swiss_config_plan: tk("assistant.tool.swiss_config_plan"),
+  swiss_config_apply: tk("assistant.tool.swiss_config_apply"),
+  swiss_config_remove: tk("assistant.tool.swiss_config_remove"),
+  swiss_secret_request: tk("assistant.tool.swiss_secret_request"),
+  swiss_skill_install: tk("assistant.tool.swiss_skill_install"),
+  swiss_skills_refresh: tk("assistant.tool.swiss_skills_refresh"),
+  swiss_autostart_set: tk("assistant.tool.swiss_autostart_set"),
+  swiss_path_set: tk("assistant.tool.swiss_path_set"),
+  swiss_groups_set: tk("assistant.tool.swiss_groups_set"),
+  swiss_group_rename: tk("assistant.tool.swiss_group_rename"),
+  swiss_group_move: tk("assistant.tool.swiss_group_move"),
+  mcp_list: tk("assistant.tool.mcp_list"),
+  mcp_details: tk("assistant.tool.mcp_details"),
+  mcp_tools: tk("assistant.tool.mcp_tools"),
+  mcp_calls: tk("assistant.tool.mcp_calls"),
+  mcp_revisions: tk("assistant.tool.mcp_revisions"),
+  mcp_start: tk("assistant.tool.mcp_start"),
+  mcp_stop: tk("assistant.tool.mcp_stop"),
+  mcp_restart: tk("assistant.tool.mcp_restart"),
+  mcp_call: tk("assistant.tool.mcp_call"),
+  mcp_restore: tk("assistant.tool.mcp_restore"),
+  mcp_rename: tk("assistant.tool.mcp_rename"),
+  mcp_tool_toggle: tk("assistant.tool.mcp_tool_toggle"),
+  mcp_resources_toggle: tk("assistant.tool.mcp_resources_toggle"),
+  mcp_traffic_clear: tk("assistant.tool.mcp_traffic_clear"),
+  tunnels_list: tk("assistant.tool.tunnels_list"),
+  tunnels_test: tk("assistant.tool.tunnels_test"),
+  tunnels_start: tk("assistant.tool.tunnels_start"),
+  tunnels_stop: tk("assistant.tool.tunnels_stop"),
+  tunnels_port: tk("assistant.tool.tunnels_port"),
+  tunnels_port_free: tk("assistant.tool.tunnels_port_free"),
+  tunnels_trust: tk("assistant.tool.tunnels_trust"),
+  jobs_list: tk("assistant.tool.jobs_list"),
+  jobs_runs: tk("assistant.tool.jobs_runs"),
+  jobs_run: tk("assistant.tool.jobs_run"),
+  jobs_save: tk("assistant.tool.jobs_save"),
+  data_connections: tk("assistant.tool.data_connections"),
+  data_ask: tk("assistant.tool.data_ask"),
+  process_list: tk("assistant.tool.process_list"),
+  process_children: tk("assistant.tool.process_children"),
+  process_log: tk("assistant.tool.process_log"),
+  process_start: tk("assistant.tool.process_start"),
+  process_stop: tk("assistant.tool.process_stop"),
+  process_restart: tk("assistant.tool.process_restart"),
+  process_child_stop: tk("assistant.tool.process_child_stop"),
+  lane_list: tk("assistant.tool.lane_list"),
+  lane_release: tk("assistant.tool.lane_release"),
+  terminal_sessions: tk("assistant.tool.terminal_sessions"),
+  llm_status: tk("assistant.tool.llm_status"),
+  llm_runs: tk("assistant.tool.llm_runs"),
+  remote_targets: tk("assistant.tool.remote_targets"),
+  remote_runs: tk("assistant.tool.remote_runs"),
+  remote_run_output: tk("assistant.tool.remote_run_output"),
+  remote_cat: tk("assistant.tool.remote_cat"),
+  remote_exec: tk("assistant.tool.remote_exec"),
+  remote_write: tk("assistant.tool.remote_write"),
+  remote_sync: tk("assistant.tool.remote_sync"),
+  remote_pull: tk("assistant.tool.remote_pull"),
+  memory_search: tk("assistant.tool.memory_search"),
+  memory_ask: tk("assistant.tool.memory_ask"),
+  memory_sync_status: tk("assistant.tool.memory_sync_status"),
+  page_context: tk("assistant.tool.page_context"),
+  page_navigate: tk("assistant.tool.page_navigate"),
+  page_act: tk("assistant.tool.page_act"),
+};
+
+/** The panel label for one declared tool. An unknown name is returned as itself. */
+export function toolLabel(name        )         {
+  return Object.prototype.hasOwnProperty.call(TOOL_LABELS, name) ? tr(TOOL_LABELS[name]) : name;
+}
+
 /** The wire vocabulary (L9's one carve-out): the gateway serves nav group/page labels as
  *  English TEXT on /api/plugins, not as keys, so the panel maps served text -> wire.* key
  *  here. An unknown label (a plugin added after this build) passes through and renders as
@@ -180,6 +268,12 @@ const SERVED_CODES                         = {
   "update.running": tk("served.updateRunning"),
   "update.cannotDetach": tk("served.updateCannotDetach"),
   "lane.unknown": tk("served.laneUnknown"),
+  "assistant.freeze": tk("served.assistantFreeze"),
+  "prompt.secret": tk("served.promptSecret"),
+  refused: tk("served.refused"),
+  "args.invalid": tk("served.argsInvalid"),
+  failed: tk("served.failed"),
+  busy: tk("served.assistantBusy"),
 };
 
 /** A refusal's words: its code's own copy, filled from `params`; a code this build does not
@@ -296,6 +390,12 @@ let repaintBusLine                      = null;
 /** The reconnecting line is chrome too (SPEC §bus.link). main.ts owns the node. */
 export function setBusLinePainter(fn            )       { repaintBusLine = fn; }
 
+let repaintAssistant                      = null;
+
+/** The assistant's dock is chrome over every page (SPEC §panel.assistant): assistant/dock.ts
+ *  owns it and hands its repaint over when it mounts. */
+export function setAssistantPainter(fn            )       { repaintAssistant = fn; }
+
 /** Repaint the static chrome index.html carries in English (SPEC §panel.i18n): in English this
  *  writes the same strings back (a no-op); in Chinese it swaps them. The 文/A button's own
  *  title is NOT here — see paintLangBtn. */
@@ -328,6 +428,7 @@ export function paintChrome()       {
   }
   if (repaintThemeBtn) repaintThemeBtn();
   if (repaintBusLine) repaintBusLine();
+  if (repaintAssistant) repaintAssistant();
 }
 
 /** The button's title is the one string in the panel written in the TARGET language

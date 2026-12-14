@@ -36,6 +36,7 @@ use super::descriptor::{PluginDescriptor, PluginState};
 use super::factory::{ApplyOutcome, PluginFactory, PluginInstance};
 use super::scope::PluginScope;
 use crate::config_store::ConfigStore;
+use crate::services::tools::ToolRegistry;
 
 /// Cap on a single start. A wedged factory must not hold the plugin's op queue (and its
 /// enable/disable calls) forever; the timeout lands the plugin in `failed` with the reason.
@@ -145,6 +146,9 @@ pub struct PluginHost {
     /// Set once by the composition root; absent means no capability is provided.
     capability_probe: RwLock<Option<CapabilityProbe>>,
     plugins_notice: Mutex<Option<PluginsNotice>>,
+    /// The assistant's registry (SPEC §host.tools). Absent in a host a test built
+    /// without one; a plugin that then declares tools is refused at registration.
+    tools: Mutex<Option<Arc<ToolRegistry>>>,
 }
 
 impl PluginHost {
@@ -154,7 +158,19 @@ impl PluginHost {
             plugins: RwLock::new(Vec::new()),
             capability_probe: RwLock::new(None),
             plugins_notice: Mutex::new(None),
+            tools: Mutex::new(None),
         }
+    }
+
+    /// Attach the process registry before any plugin is registered. Declarations are
+    /// collected in [`Self::register`]; without this, a plugin that declares tools is refused.
+    pub fn set_tools(&self, tools: Arc<ToolRegistry>) {
+        *self.tools.lock().unwrap_or_else(|e| e.into_inner()) = Some(tools);
+    }
+
+    /// The registry, when the composition attached one. The tool routes read it here.
+    pub fn tools(&self) -> Option<Arc<ToolRegistry>> {
+        self.tools.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Where a plugin-inventory notice goes (SPEC §host.plugins). The composition
@@ -252,6 +268,14 @@ impl PluginHost {
                     ));
                 }
             }
+        }
+        if let Some(tools) = self.tools() {
+            tools.register_module(&descriptor.id, &descriptor.tools)?;
+        } else if !descriptor.tools.is_empty() {
+            return Err(format!(
+                "plugin {} declares tools but no tool registry is attached",
+                descriptor.id
+            ));
         }
         let entry = Arc::new(PluginEntry {
             descriptor,
@@ -442,8 +466,19 @@ impl PluginHost {
             }
         };
         let mut scope = PluginScope::new(&id);
+        if let Some(tools) = self.tools() {
+            scope.set_tools(tools);
+        }
         match tokio::time::timeout(START_TIMEOUT, instance.clone().start(&mut scope)).await {
             Ok(Ok(())) => {
+                if let Some(tools) = self.tools() {
+                    if let Some(name) = tools.missing_handler(&entry.descriptor().tools) {
+                        let err = format!("handler tool {name} has no handler");
+                        scope.shutdown().await;
+                        entry.record_failure(err.clone());
+                        return Err(err);
+                    }
+                }
                 if let Ok(mut slot) = entry.slot.write() {
                     *slot = Some(instance);
                 }

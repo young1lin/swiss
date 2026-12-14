@@ -34,6 +34,7 @@ use swiss_mcp::adapters::make_adapter;
 use swiss_mcp::registry::{Registry, Source};
 
 pub async fn run_gateway() -> Result<(), String> {
+    let booted = std::time::Instant::now();
     // A daemon's stdout and stderr ARE gateway-<port>.log, and a child spawned with stdio set
     // would inherit every inheritable handle this process holds - the log included - holding
     // its rotation hostage for the app's whole life (SPEC §host.daemon, §process.detached).
@@ -465,6 +466,13 @@ pub async fn run_gateway() -> Result<(), String> {
     // plugin's state, last error or saved config moves. Installed before register
     // so a boot reconcile can publish.
     host.set_plugins_bus(services.bus.clone());
+    // Declarations are collected at register (SPEC §host.tools). The router is bound
+    // after build_app, once the routes exist to dispatch through.
+    host.set_tools(services.tools.clone());
+    services
+        .tools
+        .register_module("swiss", &crate::assistant_catalog::swiss_tools())
+        .expect("the host tools register");
     let deps = crate::builtin::BuiltinDeps {
         registry: registry.clone(),
         managed: store.clone(),
@@ -562,6 +570,60 @@ pub async fn run_gateway() -> Result<(), String> {
         })
     });
     let host = Arc::new(host);
+    services
+        .tools
+        .set_handler(
+            "swiss",
+            "swiss_status",
+            crate::assistant_catalog::swiss_status_handler(host.clone(), booted),
+        )
+        .expect("swiss_status handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_logs", crate::assistant_catalog::swiss_logs_handler(cfg.port))
+        .expect("swiss_logs handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_config_schema", crate::config_tools::swiss_config_schema_handler(cfg.port))
+        .expect("swiss_config_schema handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_config_show", crate::config_tools::swiss_config_show_handler(cfg.port))
+        .expect("swiss_config_show handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_config_plan", crate::config_tools::swiss_config_plan_handler(cfg.port))
+        .expect("swiss_config_plan handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_config_apply", crate::config_tools::swiss_config_apply_handler(cfg.port))
+        .expect("swiss_config_apply handler");
+    services
+        .tools
+        .set_handler("swiss", "swiss_config_remove", crate::config_tools::swiss_config_remove_handler(cfg.port))
+        .expect("swiss_config_remove handler");
+    swiss_plugins::llm_assistant::plans::set_preview(crate::config_tools::remove_preview(cfg.port));
+    services
+        .tools
+        .set_handler(
+            "swiss",
+            "swiss_secret_request",
+            Arc::new(|_args, _caller| {
+                Box::pin(async {
+                    Err(swiss_host::services::tools::tool_error(
+                        "refused",
+                        "a secret is requested through the assistant, which never takes the value",
+                    ))
+                })
+            }),
+        )
+        .expect("swiss_secret_request handler");
+    {
+        let weak = Arc::downgrade(&host);
+        services.tools.set_serving(Arc::new(move |module: &str| {
+            module == "swiss" || weak.upgrade().is_some_and(|host| host.is_active(module))
+        }));
+    }
     let _ = ctx.plugin_host.set(host.clone());
 
     // The subsystem routers, folded in one piece. Mounted INSIDE build_app's loopback guard:
@@ -598,6 +660,9 @@ pub async fn run_gateway() -> Result<(), String> {
         // answers the structured 503 naming it - and a started app keeps running.
         .merge(swiss_process::api::mount(process_state));
     let app = build_app(ctx.clone(), Some(extra));
+    // Route-bound tools dispatch through this router. Unbind is services.shutdown,
+    // which runs after the listener stops (SPEC §host.tools).
+    services.tools.bind(app.clone());
 
     // The listener was bound at the top of boot, before any shared state was touched; serving
     // — and with it /health — starts here.

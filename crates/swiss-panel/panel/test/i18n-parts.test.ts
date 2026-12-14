@@ -26,6 +26,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import en from "../src/locales/en.js";
+import enAssistant from "../src/locales/en/assistant.js";
 import enData from "../src/locales/en/data.js";
 import enDataMongo from "../src/locales/en/data-mongo.js";
 import enGallery from "../src/locales/en/gallery.js";
@@ -34,6 +35,7 @@ import enMemory from "../src/locales/en/memory.js";
 import enOps from "../src/locales/en/ops.js";
 import enShell from "../src/locales/en/shell.js";
 import zh from "../src/locales/zh.js";
+import zhAssistant from "../src/locales/zh/assistant.js";
 import zhData from "../src/locales/zh/data.js";
 import zhDataMongo from "../src/locales/zh/data-mongo.js";
 import zhGallery from "../src/locales/zh/gallery.js";
@@ -45,9 +47,10 @@ import zhShell from "../src/locales/zh/shell.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const panel = path.resolve(here, "..");
 
-/* Brief 01's assignment, in the brief's order. `data` is every data* prefix other than
- * dataMongo, plus analysis. `ops` is the named operational prefixes. */
-const PARTS = ["memory", "llm", "gallery", "data-mongo", "data", "ops", "shell"] as const;
+/* Brief 01's assignment, in the brief's order, then the assistant window's part. `data` is
+ * every data* prefix other than dataMongo, plus analysis. `ops` is the named operational
+ * prefixes. */
+const PARTS = ["memory", "llm", "gallery", "data-mongo", "data", "ops", "shell", "assistant"] as const;
 
 const OPS = new Set([
   "process", "jobs", "logs", "runHistory", "remoteRuns", "remote",
@@ -55,7 +58,7 @@ const OPS = new Set([
 ]);
 
 function partFor(prefix: string): string {
-  if (prefix === "memory" || prefix === "llm" || prefix === "gallery") return prefix;
+  if (prefix === "memory" || prefix === "llm" || prefix === "gallery" || prefix === "assistant") return prefix;
   if (prefix === "dataMongo") return "data-mongo";
   if (prefix === "analysis" || /^data([A-Z]|$)/.test(prefix)) return "data";
   if (OPS.has(prefix)) return "ops";
@@ -70,6 +73,7 @@ const enParts: Record<string, Record<string, string>> = {
   data: enData,
   ops: enOps,
   shell: enShell,
+  assistant: enAssistant,
 };
 
 const zhParts: Record<string, Record<string, string>> = {
@@ -80,6 +84,7 @@ const zhParts: Record<string, Record<string, string>> = {
   data: zhData,
   ops: zhOps,
   shell: zhShell,
+  assistant: zhAssistant,
 };
 
 const has = (o: Record<string, string>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

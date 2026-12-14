@@ -37,6 +37,19 @@ export interface PageMenuItemSpec {
   fn?: (ev?: MouseEvent) => void;
 }
 
+/** One thing the assistant may do on the page in front (SPEC §panel.assistant Page hooks), in
+ *  the WebMCP tool shape so a mirror is not a rewrite. It opens, filters, highlights or prefills
+ *  a draft; it never submits one. */
+export interface PageAction {
+  /** A stable id, e.g. "open_mcp". */
+  name: string;
+  /** English, model-facing. */
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: { readOnlyHint: boolean; untrustedContentHint: boolean };
+  execute(input: unknown, options: { signal: AbortSignal }): Promise<unknown>;
+}
+
 /** The module contract every page entry exports (SPEC §panel.nav): mount owns the pane while
  *  mounted; the optional hooks are called by the shell exactly when present. */
 export interface PageModule {
@@ -47,6 +60,11 @@ export interface PageModule {
   canLeave?: () => boolean;
   countText?: () => string;
   hasPendingChanges?: () => boolean;
+  /** What is in front for the assistant: what the page lists, the selection, bounded by the
+   *  page-tools answer. Data only, from what the page already holds. */
+  agentContext?: () => Record<string, unknown>;
+  /** What the assistant may do here (page_act), read fresh on each call. */
+  agentActions?: () => PageAction[];
 }
 
 /** One empty state - util.ts emptyHtml opts (SPEC §panel.design): every view's nothing-here is

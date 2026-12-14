@@ -37,6 +37,8 @@ export interface TranscriptTurn {
   text?: string;
   /** The text is an answer the model wrote: render it as the markdown it is. */
   markdown?: boolean;
+  /** The markdown is still streaming: no code-block Copy and no diagram until it is whole. */
+  live?: boolean;
   /** The text is data (a tool's result, a log line): a monospace block. */
   mono?: boolean;
   /** Reasoning, not speech: the same text, dimmed. */
@@ -78,7 +80,7 @@ export function transcriptTurn(t: TranscriptTurn): HTMLElement {
   if (t.code && t.code.length > 0) {
     body = h("div", { class: "tc-code" }, ...t.code);
   } else if (t.text != null && t.text !== "") {
-    body = t.markdown ? markdownNode(t.text, { class: "tc-md", copy: true }) : transcriptText(t.text, { mono: t.mono, dim: t.dim });
+    body = t.markdown ? markdownNode(t.text, { class: "tc-md", copy: !t.live, draw: !t.live }) : transcriptText(t.text, { mono: t.mono, dim: t.dim });
   }
   return h("div", { class: "tc-turn " + (t.side || "assistant"), ...(t.data || {}) },
     h("div", { class: "tc-head" },

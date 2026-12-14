@@ -79,7 +79,7 @@ in §decisions.
 | 0010 | [§remote](spec/0010-remote.md) | `swiss-remote` | Remote execution: targets, exec/sync/pull, runs |
 | 0011 | [§process](spec/0011-process.md) | `swiss-process` | The process plugin: the supervisor, managed apps, the children view, the Process page |
 | 0012 | [§memory](spec/0012-memory/README.md) | `swiss-memory` | Long-term project memory: records, projects, one MCP endpoint, the CLI |
-| 0013 | [§llm](spec/0013-llm.md) | `swiss-llm` | The model hub: named providers, the embedding model, agents and their OTLP telemetry |
+| 0013 | [§llm](spec/0013-llm/README.md) | `swiss-llm` | The model hub: named providers, the embedding model, agents and their OTLP telemetry |
 | 0014 | [§panel](spec/0014-panel/README.md) | `swiss-panel` | The admin panel: navigation, design system, UI library, TypeScript, i18n |
 | 0015 | [§security](spec/0015-security.md) | — | The security model in one place |
 | 0016 | [§testing](spec/0016-testing.md) | `swiss-it` | The gates, the suites, the integration harness, live verification |
@@ -117,6 +117,7 @@ in §decisions.
 - [§host.lifecycle — States, start, stop, config changes](spec/0004-host/01-plugins.md#hostlifecycle--states-start-stop-config-changes)
 - [§host.routes — Route trees and host-owned routes](spec/0004-host/01-plugins.md#hostroutes--route-trees-and-host-owned-routes)
 - [§host.wire — HTTP wire rules](spec/0004-host/01-plugins.md#hostwire--http-wire-rules)
+- [§host.tools — Tools a plugin offers the assistant](spec/0004-host/01-plugins.md#hosttools--tools-a-plugin-offers-the-assistant)
 - [§host.boundary — The loopback boundary](spec/0004-host/02-access.md#hostboundary--the-loopback-boundary)
 - [§host.session — The admin session](spec/0004-host/02-access.md#hostsession--the-admin-session)
 - [§host.tokens — MCP client tokens](spec/0004-host/02-access.md#hosttokens--mcp-client-tokens)
@@ -279,18 +280,19 @@ in §decisions.
 - [§memory.security — Logs and trust](spec/0012-memory/06-surfaces.md#memorysecurity--logs-and-trust)
 - [§memory.evaluation — Verification](spec/0012-memory/06-surfaces.md#memoryevaluation--verification)
 
-### 0013 · [§llm — The model hub: providers, embedding, agents](spec/0013-llm.md)
+### 0013 · [§llm — The model hub: providers, embedding, agents](spec/0013-llm/README.md)
 
-- [§llm.config — The row](spec/0013-llm.md#llmconfig--the-row)
-- [§llm.providers — Named endpoints](spec/0013-llm.md#llmproviders--named-endpoints)
-- [§llm.embedding — The embedding model](spec/0013-llm.md#llmembedding--the-embedding-model)
-- [§llm.agents — Named agents](spec/0013-llm.md#llmagents--named-agents)
-- [§llm.telemetry — Reporting agent runs](spec/0013-llm.md#llmtelemetry--reporting-agent-runs)
-- [§llm.history — The call and conversation record](spec/0013-llm.md#llmhistory--the-call-and-conversation-record)
-- [§llm.api — `/api/llm`](spec/0013-llm.md#llmapi--apillm)
-- [§llm.cli — `swiss agent`](spec/0013-llm.md#llmcli--swiss-agent)
-- [§llm.panel — The Providers, Embedding, Agents and History pages](spec/0013-llm.md#llmpanel--the-providers-embedding-agents-and-history-pages)
-- [§llm.roadmap — Not built yet](spec/0013-llm.md#llmroadmap--not-built-yet)
+- [§llm.config — The row](spec/0013-llm/01-config.md#llmconfig--the-row)
+- [§llm.providers — Named endpoints](spec/0013-llm/01-config.md#llmproviders--named-endpoints)
+- [§llm.embedding — The embedding model](spec/0013-llm/01-config.md#llmembedding--the-embedding-model)
+- [§llm.agents — Named agents](spec/0013-llm/02-agents.md#llmagents--named-agents)
+- [§llm.telemetry — Reporting agent runs](spec/0013-llm/03-records.md#llmtelemetry--reporting-agent-runs)
+- [§llm.history — The call and conversation record](spec/0013-llm/03-records.md#llmhistory--the-call-and-conversation-record)
+- [§llm.api — `/api/llm`](spec/0013-llm/04-surfaces.md#llmapi--apillm)
+- [§llm.cli — `swiss agent`](spec/0013-llm/04-surfaces.md#llmcli--swiss-agent)
+- [§llm.panel — The Providers, Embedding, Agents and History pages](spec/0013-llm/04-surfaces.md#llmpanel--the-providers-embedding-agents-and-history-pages)
+- [§llm.roadmap — Not built yet](spec/0013-llm/04-surfaces.md#llmroadmap--not-built-yet)
+- [§llm.assistant — The assistant](spec/0013-llm/05-assistant.md#llmassistant--the-assistant)
 
 ### 0014 · [§panel — The admin panel](spec/0014-panel/README.md)
 
@@ -299,6 +301,7 @@ in §decisions.
 - [§panel.code — Code blocks and their colour schemes](spec/0014-panel/01-shell.md#panelcode--code-blocks-and-their-colour-schemes)
 - [§panel.scale — The interface size](spec/0014-panel/01-shell.md#panelscale--the-interface-size)
 - [§panel.ui — The UI library](spec/0014-panel/01-shell.md#panelui--the-ui-library)
+- [§panel.assistant — The assistant window](spec/0014-panel/01-shell.md#panelassistant--the-assistant-window)
 - [§panel.pages — Per-page look rules](spec/0014-panel/02-pages.md#panelpages--per-page-look-rules)
 - [§panel.groups — The grouped list](spec/0014-panel/02-pages.md#panelgroups--the-grouped-list)
 - [§panel.settings — System, Plugins, Secrets](spec/0014-panel/02-pages.md#panelsettings--system-plugins-secrets)

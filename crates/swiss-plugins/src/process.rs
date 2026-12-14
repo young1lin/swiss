@@ -137,6 +137,7 @@ impl PluginFactory for ProcessPlugin {
             // plugin); a PUT never restarts the instance.
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: crate::assistant_tools::process_tools(),
         }
     }
 

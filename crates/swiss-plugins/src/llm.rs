@@ -206,6 +206,7 @@ impl PluginFactory for LlmPlugin {
             routes: vec!["/api/llm".into(), "/api/analysis".into()],
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: crate::assistant_tools::llm_tools(),
         }
     }
 

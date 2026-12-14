@@ -37,6 +37,8 @@ import { tag } from "./status.js";
                 
                                                                                 
                      
+                                                                                              
+                 
                                                                            
                  
                                                       
@@ -78,7 +80,7 @@ export function transcriptTurn(t                )              {
   if (t.code && t.code.length > 0) {
     body = h("div", { class: "tc-code" }, ...t.code);
   } else if (t.text != null && t.text !== "") {
-    body = t.markdown ? markdownNode(t.text, { class: "tc-md", copy: true }) : transcriptText(t.text, { mono: t.mono, dim: t.dim });
+    body = t.markdown ? markdownNode(t.text, { class: "tc-md", copy: !t.live, draw: !t.live }) : transcriptText(t.text, { mono: t.mono, dim: t.dim });
   }
   return h("div", { class: "tc-turn " + (t.side || "assistant"), ...(t.data || {}) },
     h("div", { class: "tc-head" },

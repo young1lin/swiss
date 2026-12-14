@@ -30,6 +30,34 @@ use swiss_host::managed::ManagedStore;
 pub(super) const MASK: &str = "••••••••";
 
 #[tokio::test]
+async fn an_assistant_config_write_checks_the_saved_mcp_at_the_write() {
+    let h = setup();
+    let original = json!({ "type": "http", "url": "http://127.0.0.1:1/original" });
+    let mut add = original.clone();
+    add["name"] = json!("conditional");
+    add["start"] = json!(false);
+    assert_eq!(h.post("/api/mcps", add.clone()).await.0, StatusCode::CREATED);
+    assert!(h.get("/api/mcps/conditional/details").await.1.get("configVersion").is_none());
+    let (status, changed) = h.post("/api/mcps?ifConfig=absent", add).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(changed["error"], swiss_host::config_store::PLAN_CHANGED);
+    let (_, before) = h.get("/api/mcps/conditional/details?forPlan=1").await;
+    let version = before["configVersion"].as_str().expect("an opaque definition version");
+    let planned = json!({ "type": "http", "url": "http://127.0.0.1:1/plan" });
+    let human = json!({ "type": "http", "url": "http://127.0.0.1:1/human" });
+    assert_eq!(h.put("/api/mcps/conditional", human.clone()).await.0, StatusCode::OK);
+    let route = format!("/api/mcps/conditional?ifConfig={version}");
+    assert_eq!(h.put(&route, planned.clone()).await.0, StatusCode::CONFLICT);
+    // A plan to create a name cannot become a replacement when enabling MCP reveals it.
+    assert_eq!(h.put("/api/mcps/conditional?ifConfig=absent", planned.clone()).await.0, StatusCode::CONFLICT);
+    assert_eq!(h.get("/api/mcps/conditional/details").await.1["config"]["url"], human["url"]);
+    let (_, again) = h.get("/api/mcps/conditional/details?forPlan=1").await;
+    let new_version = again["configVersion"].as_str().expect("new version");
+    assert_eq!(h.put(&format!("/api/mcps/conditional?ifConfig={new_version}"), planned.clone()).await.0, StatusCode::OK);
+    assert_eq!(h.get("/api/mcps/conditional/details").await.1["config"]["url"], planned["url"]);
+}
+
+#[tokio::test]
 async fn edits_a_managed_mcp_and_restarts_with_the_new_config() {
     let h = setup();
     let (status, _) = h

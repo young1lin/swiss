@@ -178,14 +178,21 @@ On Windows or macOS, double-click the app or run swiss without arguments to open
                    wait for a free slot in the machine-wide lane for heavy work (builds,
                    test suites), then run the command here with the lane's caps; `lane`
                    alone shows the queue (swiss lane help)
-  agent run [--agent NAME] [--write DIR]... [--prompt TEXT | --prompt-file FILE|-]
-                   one task for a builtin agent with nobody at the panel: it reads in this
-                   directory, writes only in the --write directories, and shows live in
-                   History (swiss agent help)
+  agent run [--agent NAME] [--cwd DIR] [--write DIR]... [--tools a,b]
+            [--continue] [--yes operate] [--allow configure,exec]
+                   one task with nobody at the panel. A builtin agent reads in this directory
+                   and writes only in the --write directories. An assistant agent operates the
+                   gateway's tools; a call the flags do not cover asks on the console, and
+                   with no console the run exits 3 (swiss agent help)
   api <METHOD> <path> [json | --body-file <path|->]
                    one admin API call, signed with this machine's CLI key (SPEC §host.session) -
                    what a script uses instead of curl; prints the JSON answer. --body-file reads
                    the body from a file or stdin (-), so a value stays off the command line
+  tool list [--json]
+                   every tool: name, module, effect, whether it is serving, label
+  tool call <name> [json | --body-file <path|->] [--yes operate] [--allow configure,exec]
+                   call one tool and print its answer. Asks [y/N] on the console before an
+                   operate, configure or exec call the flags do not cover; exit 3 with no console
   secret set <name> [--from <env:VAR|file:PATH|dotenv:PATH#KEY>]
                    store a vault secret from that source or from piped stdin, never from the
                    command line; starts the gateway if it is down; prints one JSON document
@@ -1419,6 +1426,8 @@ pub async fn main(argv: Vec<String>) -> i32 {
         Some("brief") => return crate::brief_cli::main(argv[1..].to_vec()).await,
         // A task text is free-form; `agent run` parses its own flags strictly (SPEC §llm.cli).
         Some("agent") => return crate::agent_cli::main(argv[1..].to_vec()).await,
+        // A tool's arguments are free-form JSON, and a call asks on the console (SPEC §host.cli).
+        Some("tool") => return crate::tool_cli::main(argv[1..].to_vec()).await,
         _ => {}
     }
     run(&argv, &PrintIo, &RealOps).await

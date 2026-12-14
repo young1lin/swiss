@@ -63,6 +63,9 @@ export interface MenuItemAction {
   /* SPEC §data.databases: a non-interactive heading row (a connection GROUP name, "system" bands) —
    *  styled like the menu's own chrome, never focused, never clicked. */
   heading?: boolean;
+  /* SPEC §panel.ui: the value a row holds, muted at its end before the affordance - a picker's
+   *  root row reads its label and what it is set to (Model ... GLM-5.3 >), as DSH draws it. */
+  value?: string;
   sep?: never;
 }
 
@@ -78,6 +81,11 @@ export interface MenuOpts {
    *  text, the arrows walk what is left and Enter runs the first of it. For a list too long to
    *  read through - a wide result's hundred columns (SPEC §data.console). */
   filter?: string;
+  /** A list opened from another menu's row: Escape reopens that menu instead of closing. */
+  back?: () => void;
+  /** Where Escape at the last menu returns the focus, when it is not what had it at open: a list
+   *  opened from a menu row opens after that row is gone. */
+  opener?: HTMLElement;
 }
 
 let open = false;
@@ -134,7 +142,9 @@ function menuRows(items: MenuItem[]): HTMLElement[] {
     const b = h("button", {
       type: "button", class: [it.pick ? "pick" : "", it.on ? "on" : "", it.danger ? "danger" : ""].filter(Boolean).join(" ") || undefined,
       title: it.title, disabled: it.disabled,
-    }, it.icon ? iconNode(it.icon) : null, it.label, it.affordance ? iconNode(it.affordance) : null, it.dot ? heldDot(null) : null);
+    }, it.icon ? iconNode(it.icon) : null, it.value ? h("span", { class: "menu-label" }, it.label) : it.label,
+    it.value ? h("span", { class: "menu-value" }, it.value) : null,
+    it.affordance ? iconNode(it.affordance) : null, it.dot ? heldDot(null) : null);
     b.onclick = (ev) => { ev.stopPropagation(); closeMenu(); if (!b.disabled) it.fn(); };
     return b;
   });
@@ -180,7 +190,7 @@ function findNode(cls: string, items: MenuItem[], placeholder: string): HTMLElem
  *  items, Escape closes. It used to guard every DOM call (and menuNode used createElement, not
  *  h()) for four suites that drove popupMenu on hand-rolled micro-DOMs; three moved to
  *  happy-dom and the fourth's stub grew the calls (SPEC §panel.pages), so the guards are gone. */
-function wireMenu(node: HTMLElement): void {
+function wireMenu(node: HTMLElement, back?: () => void): void {
   open = true;
   node.setAttribute("role", "menu");
   const all = Array.from(node.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled);
@@ -211,9 +221,10 @@ function wireMenu(node: HTMLElement): void {
     } else if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
-      const back = returnFocus;
+      if (back) { closeMenu(); back(); return; }
+      const to = returnFocus;
       closeMenu();
-      if (back?.isConnected) back.focus();
+      if (to?.isConnected) to.focus();
     } else if (find && ev.target === find && ev.key === "Enter") {
       ev.preventDefault();
       ev.stopPropagation();
@@ -244,7 +255,7 @@ function closeOnScroll(): void {
 
 function popupMenu(anchor: { left: number; top: number; bottom: number; width?: number }, items: MenuItem[], o: MenuOpts = {}): void {
   closeMenu();
-  returnFocus = document.activeElement as HTMLElement | null;
+  returnFocus = o.opener || document.activeElement as HTMLElement | null;
   closeOnScroll();
   const node = o.filter ? findNode("menu float", items, o.filter) : menuNode("menu float", items);
   document.body.appendChild(node);
@@ -266,7 +277,7 @@ function popupMenu(anchor: { left: number; top: number; bottom: number; width?: 
   node.style.left = pos.left + "px";
   // Below the button, unless that would run off the bottom — then above it.
   node.style.top = pos.top + "px";
-  wireMenu(node);
+  wireMenu(node, o.back);
 }
 
 /** A menu owned by a page head, right-aligned to it and clamped to the viewport.

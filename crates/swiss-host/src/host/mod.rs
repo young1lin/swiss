@@ -40,7 +40,9 @@ pub mod engine;
 pub mod factory;
 pub mod scope;
 
-pub use descriptor::{PageDescriptor, PluginDescriptor, PluginState};
+pub use descriptor::{
+    PageDescriptor, PluginDescriptor, PluginState, ToolAnswer, ToolBinding, ToolDecl, ToolEffect,
+};
 pub use engine::PluginHost;
 pub use factory::{PluginFactory, PluginInstance};
 pub use scope::PluginScope;

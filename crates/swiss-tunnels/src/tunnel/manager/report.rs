@@ -127,8 +127,18 @@ impl TunnelManager {
 
     /// Both lists in one in-memory read — safe for the panel's poll.
     pub fn rows(&self) -> Value {
+        self.configuration_rows(false)
+    }
+
+    /// The private assistant read also names the saved definitions, independent of
+    /// traffic counters, SSH state and any masked credentials in the public rows.
+    pub(crate) fn configuration_rows(&self, for_plan: bool) -> Value {
         let all_rules = self.with_store(|s| s.rules());
-        let rules: Vec<Value> = all_rules.iter().map(|r| self.rule_row_of(r)).collect();
+        let rules: Vec<Value> = all_rules.iter().map(|r| {
+            let mut row = self.rule_row_of(r);
+            if for_plan { row["configVersion"] = json!(swiss_host::config_store::plan_version(&r.to_json())); }
+            row
+        }).collect();
         let connections: Vec<Value> = self
             .with_store(|s| s.connections())
             .iter()
@@ -154,6 +164,7 @@ impl TunnelManager {
                     })
                     .count();
                 let mut row = Map::new();
+                if for_plan { row.insert("configVersion".into(), json!(swiss_host::config_store::plan_version(&c.to_json()))); }
                 row.insert("id".into(), json!(c.id));
                 row.insert("name".into(), json!(c.name));
                 row.insert("host".into(), json!(c.host));

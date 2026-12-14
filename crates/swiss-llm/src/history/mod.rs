@@ -325,6 +325,16 @@ static LLM_SCHEMA: &[SchemaStep] = &[SchemaStep::new(
         // step: the build that set it no longer runs.
         "ALTER TABLE run ADD COLUMN holder TEXT",
     ],
+), SchemaStep::new(
+    10,
+    &[
+        // What a conversation froze when it opened (SPEC llm.history): an opaque
+        // text the consumer files once and reads back when its process no longer
+        // holds the conversation (the assistant's mode and tool declarations,
+        // SPEC llm.assistant). NULL is a run that froze nothing, or one opened
+        // before the step.
+        "ALTER TABLE run ADD COLUMN frozen TEXT",
+    ],
 )];
 
 /// The preview of a body: the first PREVIEW_MAX characters, the char count of the whole.

@@ -34,16 +34,25 @@ impl TunnelManager {
         id: &str,
         input: &RuleInput,
     ) -> Result<RuleDef, OpError> {
+        self.apply_rule_if(id, input, None).await
+    }
+
+    pub(crate) async fn apply_rule_if(
+        self: &Arc<Self>, id: &str, input: &RuleInput, expected: Option<&str>,
+    ) -> Result<RuleDef, OpError> {
+        self.with_store(|s| s.check_rule(id, expected)).map_err(OpError::msg)?;
         let was_running = self.is_active(id);
         if was_running {
             self.stop_rule(id, false, true).await?;
         }
-        let def = self
-            .with_store(|s| s.update_rule(id, input))
-            .map_err(OpError::msg)?;
-        if was_running {
+        let saved = self.with_store(|s| {
+            s.check_rule(id, expected)?;
+            s.update_rule(id, input)
+        });
+        if was_running && saved.as_ref().err().is_none_or(|e| e == swiss_host::config_store::PLAN_CHANGED) {
             let _ = self.start_rule(id).await; // the rule holds its own error state
         }
+        let def = saved.map_err(OpError::msg)?;
         self.table_changed();
         Ok(def)
     }
@@ -56,6 +65,13 @@ impl TunnelManager {
         id: &str,
         input: &ConnInput,
     ) -> Result<SshConnDef, OpError> {
+        self.apply_connection_if(id, input, None).await
+    }
+
+    pub(crate) async fn apply_connection_if(
+        self: &Arc<Self>, id: &str, input: &ConnInput, expected: Option<&str>,
+    ) -> Result<SshConnDef, OpError> {
+        self.with_store(|s| s.check_connection(id, expected)).map_err(OpError::msg)?;
         let was_running: Vec<RuleDef> = self
             .with_store(|s| s.rules_for_connection(id))
             .into_iter()
@@ -87,12 +103,16 @@ impl TunnelManager {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(id);
-        let def = self
-            .with_store(|s| s.update_connection(id, input))
-            .map_err(OpError::msg)?;
-        for r in was_running.iter().chain(&dependent_rules) {
-            let _ = self.start_rule(&r.id).await; // the rule holds its own error state
+        let saved = self.with_store(|s| {
+            s.check_connection(id, expected)?;
+            s.update_connection(id, input)
+        });
+        if saved.as_ref().err().is_none_or(|e| e == swiss_host::config_store::PLAN_CHANGED) {
+            for r in was_running.iter().chain(&dependent_rules) {
+                let _ = self.start_rule(&r.id).await; // the rule holds its own error state
+            }
         }
+        let def = saved.map_err(OpError::msg)?;
         // SPEC §host.seats: the endpoint inventory moved — the seat's notice owes a page
         // its re-read. The tunnels table reads the same connection.
         self.remote_seat_changed();

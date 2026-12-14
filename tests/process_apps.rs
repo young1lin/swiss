@@ -129,6 +129,7 @@ async fn full_app_boot(tag: &str, raw: Value, daemon: bool) -> (axum::Router, Ar
     // The trees the boundary gates: tunnels, jobs, the shared services (the
     // /api/runs surface the child-stop test drives), and the process tree.
     let mut host = PluginHost::new(ConfigStore::memory(raw));
+    host.set_tools(services.tools.clone());
     builtin::register_all(
         &mut host,
         &builtin::BuiltinDeps {

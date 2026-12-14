@@ -79,11 +79,26 @@ restart that client afterwards.
 Before `swiss setup apply` of a manifest you did not write, read `executes` in
 `swiss setup plan`. That is the command a `proc` MCP will run.
 
+## Exact calls and the assistant
+
+Three ways, and a credential is never one of the words.
+
+- An exact operation is `swiss tool list` and `swiss tool call <name>`. A call that changes
+  something asks on the console unless the flags cover that class.
+- A task in words is `swiss agent run --agent <name>` for an agent whose runtime is
+  `swiss-assistant`. It calls the same tools. It does not take a secret's value.
+- A credential goes through the assistant's secret request, through `swiss secret set`, or
+  through `swiss secret ask --request <id>` when a run left one waiting. The value is typed
+  with echo off. It is never an argument, never on argv, and never in the prompt.
+
+`swiss tool call` of a secret request is refused. When `swiss agent run` has nobody to ask
+and a call needs a person, it exits 3 and prints the command that finishes it.
+
 ## Rules that do not bend
 
 - Never print `swiss token` or `swiss creds`.
 - Never run `swiss export`.
-- Never put a value in a manifest or on a command line.
+- Never put a value in a manifest, on a command line, or in a prompt.
 - Bind to loopback only. Do not change the host to `0.0.0.0` and do not publish the panel.
 - `swiss api` is how you call `/api/*`. Do not curl it.
 

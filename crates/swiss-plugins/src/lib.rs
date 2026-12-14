@@ -23,16 +23,18 @@
 //! one register line in server.rs per plugin.
 
 pub mod analysis;
+pub mod assistant_tools;
 pub mod analysis_api;
 pub mod db_consoles;
 pub mod lane;
 mod llm_db_analysis;
 pub mod llm;
 pub mod llm_api;
+pub mod llm_assistant;
 pub mod llm_tools;
 mod llm_db;
 mod llm_db_memory;
-mod llm_run;
+pub(crate) mod llm_run;
 mod llm_search;
 mod llm_test_tools;
 mod llm_secrets;

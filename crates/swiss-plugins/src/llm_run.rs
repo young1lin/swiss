@@ -1,8 +1,8 @@
 // Copyright 2026 young1lin
 // SPDX-License-Identifier: Apache-2.0
 
-//! `POST /api/llm/agents/run/stream` (SPEC §llm.api): one task for a builtin agent with
-//! nobody at the panel - what `swiss agent run` sends. A script hands a builtin agent a task
+//! `POST /api/llm/agents/run/stream` (SPEC §llm.api): one task for a builtin agent, or for
+//! an assistant agent over the tool registry. A script hands a builtin agent a task
 //! over a directory, and the agent works through it with swiss's file tools:
 //! - read, glob and grep reach the working directory;
 //! - write and edit reach only the write directories the request names, and never a
@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::sse::Event;
 use axum::response::Response;
@@ -28,6 +28,7 @@ use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 
 use swiss_host::reply::admin_error;
+use swiss_host::services::RuntimeServices;
 use swiss_llm::agent::{AgentConfig, LoopOutcome, Runtime, ToolAnswer, ToolSpec, Toolbox};
 use swiss_llm::history::{context, within, CancelFlag, RunContext, RunRecorder, Steer};
 use swiss_llm::provider::Chat;
@@ -61,8 +62,8 @@ pub(crate) struct RunPlan {
 }
 
 /// The agent a run asks: the one named, or the agent added last (never a db agent, see
-/// [swiss_llm::LlmConfig::newest_agent]). Only a builtin agent runs: a chat agent has no
-/// tools, and a spawned one brings its own instead of these.
+/// [swiss_llm::LlmConfig::newest_agent]). A builtin agent works a directory. An assistant
+/// works the tool registry. A chat agent has no tools, and a spawned one brings its own.
 pub(crate) fn agent_of(state: &LlmState, named: Option<String>) -> Result<AgentConfig, String> {
     let name = match named {
         Some(name) => name,
@@ -73,10 +74,10 @@ pub(crate) fn agent_of(state: &LlmState, named: Option<String>) -> Result<AgentC
     };
     let agent = state.agent(&name)?;
     match agent.runtime {
-        Runtime::Builtin => Ok(agent),
+        Runtime::Builtin | Runtime::Assistant => Ok(agent),
         Runtime::Db => Err(format!("{name} is a DB agent: it serves the Data page alone")),
         other => Err(format!(
-            "{name} is a {} agent; a run needs a builtin agent, which works through swiss's own tools - name one",
+            "{name} is a {} agent; a run needs a builtin agent or an assistant - name one",
             other.as_str()
         )),
     }
@@ -310,11 +311,18 @@ fn answer_of(driven: Result<LoopOutcome, String>, chat: &Chat, run: &RunRecorder
     answer
 }
 
-/// POST /api/llm/agents/run/stream {agent?, prompt, cwd, write?, tools?, label?}: one
-/// headless run (the module's doc says what it reaches). Refusals come before the stream:
-/// a 400 naming what is wrong, 503 when the run row cannot be reserved.
-pub(crate) async fn stream(State(state): State<Arc<LlmState>>, bytes: Bytes) -> Response {
-    let body = match body_of(&bytes, &["agent", "prompt", "cwd", "write", "tools", "label"]) {
+/// POST /api/llm/agents/run/stream. A builtin agent takes `{agent?, prompt, cwd, write?,
+/// tools?, label?}`. An assistant takes `{agent, prompt, label?, continue?, yes?, allow?,
+/// human?}` and is driven by [crate::llm_assistant::run_stream].
+pub(crate) async fn stream(
+    State(state): State<Arc<LlmState>>,
+    Extension(services): Extension<Arc<RuntimeServices>>,
+    Extension(board): Extension<Arc<crate::llm_assistant::Board>>,
+    bytes: Bytes,
+) -> Response {
+    let body = match body_of(&bytes, &[
+        "agent", "prompt", "cwd", "write", "tools", "label", "continue", "yes", "allow", "human",
+    ]) {
         Ok(body) => body,
         Err(why) => return bad(why),
     };
@@ -322,6 +330,12 @@ pub(crate) async fn stream(State(state): State<Arc<LlmState>>, bytes: Bytes) -> 
         Ok(agent) => agent,
         Err(why) => return bad(why),
     };
+    if agent.runtime == Runtime::Assistant {
+        return crate::llm_assistant::run_stream(state, services.tools.clone(), board, agent, body).await;
+    }
+    if let Some(key) = ["continue", "yes", "allow", "human"].iter().find(|key| body.contains_key(**key)) {
+        return bad(format!("a builtin run does not take {key}"));
+    }
     let plan = match RunPlan::of(&agent, &body, &swiss_core::paths::home_dir()) {
         Ok(plan) => plan,
         Err(why) => return bad(why),
@@ -438,8 +452,13 @@ mod tests {
         assert!(agent_of(&state, None).unwrap_err().contains("needs a builtin agent"));
         assert!(agent_of(&state, Some("data".into())).unwrap_err().contains("DB agent"));
         assert!(agent_of(&state, Some("ghost".into())).unwrap_err().contains("no agent named"));
-        let only = self::state(json!({ "solo": { "provider": "local" }, "data": { "runtime": "db", "provider": "local" } }));
-        assert_eq!(agent_of(&only, None).expect("newest builtin").name, "solo", "a db agent is never the fallback");
+        let only = self::state(json!({
+            "solo": { "provider": "local" },
+            "data": { "runtime": "db", "provider": "local" },
+            "desk": { "runtime": "swiss-assistant", "provider": "local" },
+        }));
+        assert_eq!(agent_of(&only, None).expect("newest builtin").name, "solo");
+        assert_eq!(agent_of(&only, Some("desk".into())).expect("named assistant").runtime, Runtime::Assistant);
         let off = LlmState::new();
         assert!(agent_of(&off, None).unwrap_err().contains("plugin is off"));
     }
@@ -629,5 +648,127 @@ new line
         assert!(row.contains(&format!("\"id\":{run_id}")) && row.contains("\"task\":\"agent.run\"") && row.contains("\"subject\":\"skill sync\""), "{row}");
         history.close().await.expect("close");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A CLI run with `human: false` denies an operate call the flags do not cover,
+    /// lists it on `needsHuman`, and leaves the handler uncalled. The same scope's
+    /// next run is `open-run-exists` until `--continue`. `yes: ["operate"]` on a
+    /// new scope runs the call.
+    #[tokio::test]
+    async fn a_headless_assistant_run_denies_an_uncovered_call_and_lists_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use swiss_host::host::ToolEffect;
+        use swiss_host::services::tools::handler_tool;
+        use swiss_host::services::{BootInfo, RuntimeServices};
+
+        use crate::llm_api::mount_with_analysis;
+        use crate::llm_api::tests::{call, call_text, events_of, sse_wire_capturing};
+
+        let ran = Arc::new(AtomicBool::new(false));
+        let services = RuntimeServices::new(BootInfo::default());
+        crate::llm_shell::register(&services).expect("shell action");
+        swiss_core::paths::test_home();
+        services.tools.set_serving(Arc::new(|_| true));
+        let decl = handler_tool("mcp_stop", ToolEffect::Operate, "Stop", "stop one mcp", &[], &[]);
+        services.tools.register_module("mcp", &[decl]).expect("register");
+        let flag = ran.clone();
+        services
+            .tools
+            .set_handler(
+                "mcp",
+                "mcp_stop",
+                Arc::new(move |_args, _caller| {
+                    let flag = flag.clone();
+                    Box::pin(async move {
+                        flag.store(true, Ordering::SeqCst);
+                        Ok(json!({ "stopped": true }))
+                    })
+                }),
+            )
+            .expect("handler");
+        let analysis = crate::analysis::AnalysisStore::home();
+        let consoles = crate::db_consoles::ConsoleStore::at(analysis.root().with_file_name("consoles-assistant-run"), services.bus.clone());
+        let (base, _asks) = sse_wire_capturing(vec![
+            tool_round("1", "mcp_stop", json!({})),
+            answer_round("it needs you"),
+        ])
+        .await;
+        let state = LlmState::new();
+        state.apply(LlmConfig::parse(&json!({
+            "providers": { "local": { "style": "openai", "baseUrl": base.clone() + "/v1", "models": [{ "id": "tiny" }] } },
+            "agents": {
+                "desk": { "runtime": "swiss-assistant", "provider": "local" },
+                "worker": { "provider": "local" }
+            },
+        })).expect("row"));
+        let dir = swiss_core::paths::test_home().join(format!("assistant-run-history-{}", swiss_core::util::random_hex(8)));
+        let history = swiss_llm::history::LlmHistory::open(&dir).await.expect("open");
+        state.install_history(history.clone());
+        let app = mount_with_analysis(state.clone(), services, analysis, consoles);
+
+        let (status, refused) = call(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "desk", "prompt": "stop the demo", "cwd": "C:/nope", "human": false,
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused["error"].as_str().unwrap_or("").contains("cwd"), "{refused}");
+        let (status, refused) = call(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "worker", "prompt": "x", "cwd": "C:/nope", "yes": ["operate"],
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused["error"].as_str().unwrap_or("").contains("yes"), "{refused}");
+        // Without a label the subject is the prompt's first line: a continue would open anew.
+        let (status, refused) = call(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "desk", "prompt": "go ahead", "continue": true, "human": false,
+        }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused["error"].as_str().unwrap_or("").contains("pass a label"), "{refused}");
+
+        let (status, _ct, text) = call_text(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "desk", "prompt": "stop the demo", "label": "stop", "human": false,
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let events = events_of(&text);
+        let results: Vec<&Value> = events.iter().filter(|(name, _)| name == "toolResult").map(|(_, data)| data).collect();
+        assert_eq!(results.len(), 1, "{text}");
+        assert_eq!(results[0]["ok"], json!(false), "{text}");
+        assert!(results[0]["text"].as_str().unwrap_or("").contains("no human to approve"), "{text}");
+        assert!(!ran.load(Ordering::SeqCst), "the handler does not run");
+        let (_, done) = events.iter().find(|(name, _)| name == "done").expect("done");
+        assert_eq!(done["needsHuman"][0]["tool"], json!("mcp_stop"), "{done}");
+        assert_eq!(done["needsHuman"][0]["effect"], json!("operate"), "{done}");
+        let run_id = done["runId"].as_i64().expect("run id");
+        let (status, runs) = call(&app, "GET", "/api/llm/history/runs?agent=desk", None).await;
+        assert_eq!(status, StatusCode::OK, "{runs}");
+        let row = runs.to_string();
+        assert!(row.contains(&format!("\"id\":{run_id}")) && row.contains("\"task\":\"assistant.run\"") && row.contains("\"subject\":\"stop\""), "{row}");
+
+        let (status, again) = call(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "desk", "prompt": "stop the demo", "label": "stop", "human": false,
+        }))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{again}");
+        assert_eq!(again["code"], json!("open-run-exists"), "{again}");
+
+        let (next, _asks) = sse_wire_capturing(vec![
+            tool_round("2", "mcp_stop", json!({})),
+            answer_round("stopped"),
+        ])
+        .await;
+        state.apply(LlmConfig::parse(&json!({
+            "providers": { "local": { "style": "openai", "baseUrl": next + "/v1", "models": [{ "id": "tiny" }] } },
+            "agents": {
+                "desk": { "runtime": "swiss-assistant", "provider": "local" },
+                "worker": { "provider": "local" }
+            },
+        })).expect("row"));
+        let (status, _ct, text) = call_text(&app, "POST", "/api/llm/agents/run/stream", Some(json!({
+            "agent": "desk", "prompt": "stop it", "label": "again", "human": false, "yes": ["operate"],
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let events = events_of(&text);
+        let (_, done) = events.iter().find(|(name, _)| name == "done").expect("done");
+        assert!(done.get("needsHuman").is_none(), "{done}");
+        assert_eq!(done["ok"], json!(true), "{done}");
+        assert!(ran.load(Ordering::SeqCst), "yes operate runs the call");
+        history.close().await.expect("close");
     }
 }

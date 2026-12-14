@@ -189,6 +189,7 @@ impl PluginFactory for McpPlugin {
             // because a row moved would be destruction disguised as "applying config".
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: crate::assistant_catalog::mcp_tools(),
         }
     }
 
@@ -484,6 +485,7 @@ impl PluginFactory for TunnelsPlugin {
             routes: vec!["/api/tunnels".into()],
             restart_on_config_change: true,
             requires: Vec::new(),
+            tools: crate::assistant_catalog::tunnels_tools(),
         }
     }
 
@@ -528,6 +530,14 @@ struct TunnelsInstance {
 #[async_trait]
 impl PluginInstance for TunnelsInstance {
     async fn start(self: Arc<Self>, scope: &mut PluginScope) -> Result<(), String> {
+        scope.tool(
+            "tunnels_start",
+            crate::assistant_catalog::tunnel_switch(self.services.tools.clone(), "start"),
+        )?;
+        scope.tool(
+            "tunnels_stop",
+            crate::assistant_catalog::tunnel_switch(self.services.tools.clone(), "stop"),
+        )?;
         if let Ok(mut store) = self.tunnels.store.lock() {
             if store.is_fresh() {
                 if let Some((rules, connections)) =
@@ -658,6 +668,7 @@ impl PluginFactory for DataPlugin {
             // connection catalog the MCP plugin provides. The inventory carries this with
             // a met/unmet verdict, so "disable MCP" no longer silently paralyses Data.
             requires: vec!["connection-catalog".into()],
+            tools: crate::assistant_catalog::data_tools(),
         }
     }
 
@@ -690,7 +701,8 @@ struct DataInstance {
 
 #[async_trait]
 impl PluginInstance for DataInstance {
-    async fn start(self: Arc<Self>, _scope: &mut PluginScope) -> Result<(), String> {
+    async fn start(self: Arc<Self>, scope: &mut PluginScope) -> Result<(), String> {
+        scope.tool("data_ask", crate::assistant_catalog::data_ask_refusal())?;
         // /api/db takes a REQUEST-SCOPED lease per call and drops it with the request.
         // Starting without a catalog provider is legal — the routes answer an honest 503
         // naming who is missing, and the inventory row says the requirement is unmet (SPEC
@@ -872,6 +884,7 @@ impl PluginFactory for JobsPlugin {
             // third semantics.
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: crate::assistant_catalog::jobs_tools(),
         }
     }
 

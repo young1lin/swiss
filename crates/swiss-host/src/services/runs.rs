@@ -295,9 +295,11 @@ pub struct SubmitRequest {
     pub timeout_ms: u64,
     /// overlap=queue-one: when the pool is busy, hold ONE successor instead of refusing.
     pub queue_if_busy: bool,
-    /// Who asked (SPEC §remote.history): `cli:<user>@<host>` (self-declared over loopback),
-    /// `mcp:<token label>` (the authenticating token), `panel`, `jobs`, or `api` for any
-    /// other /api/runs caller. Recorded with the run; the audit trail's "who" column.
+    /// Who asked (SPEC §remote.history, §host.actions): `cli` (the command line; a login
+    /// name is not part of it), `mcp:<token label>` (the authenticating token), `panel`, `jobs`,
+    /// `assistant:<run id>` for a tool the assistant submitted, or `api` for any other
+    /// /api/runs caller. Recorded with the run; the audit trail's "who" column. A tool
+    /// call copies it from the caller, never from the arguments (SPEC §host.tools).
     pub actor: String,
 }
 

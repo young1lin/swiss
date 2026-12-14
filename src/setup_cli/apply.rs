@@ -96,7 +96,7 @@ pub(super) fn blocked_by(secrets: &BTreeSet<String>, failed: &BTreeSet<String>) 
 async fn decide_tunnels_again(gw: &Gateway, manifest: &Manifest, items: &mut [Item], warnings: &mut Vec<Warning>) {
     let read = async {
         let rows = plugins::read_rows(gw).await?;
-        let tunnels = tunnels::read_state(gw, manifest, &rows).await?;
+        let tunnels = tunnels::read_state(gw, manifest, &rows, false).await?;
         let remote = remote::read_state(gw, manifest, &rows).await?;
         Ok::<_, String>((tunnels, remote))
     };
@@ -109,8 +109,11 @@ async fn decide_tunnels_again(gw: &Gateway, manifest: &Manifest, items: &mut [It
             let actual = Manifest { connections: manifest.connections.clone(), rules: manifest.rules.clone(),
                                     targets: manifest.targets.clone(), ..Manifest::default() };
             let decided = super::plan::decide_tunnels_and_remote(&actual, &tunnels, &remote, &unsettled, warnings);
-            for fresh in decided {
+            for mut fresh in decided {
                 if let Some(item) = items.iter_mut().find(|item| item.kind == fresh.kind && item.name == fresh.name) {
+                    // Enabling the plugin reveals its records. It cannot authorize replacing
+                    // a definition the original plan could never see.
+                    fresh.expected = item.expected.take();
                     *item = fresh;
                 }
             }
@@ -133,7 +136,7 @@ async fn decide_mcps_again(gw: &Gateway, manifest: &Manifest, items: &mut [Item]
     };
     let stored = match off {
         Some(reason) => Err(reason),
-        None => read_mcps(gw, manifest).await,
+        None => read_mcps(gw, manifest, None).await,
     };
     warnings.retain(|warning| warning.code != "mcp.plugin-off");
     let unsettled = BTreeSet::new();
@@ -184,7 +187,7 @@ async fn write_mcp(gw: &Gateway, entry: &McpEntry, item: &mut Item) {
         Status::Updated => (Method::PUT, format!("/api/mcps/{}", item.name), Value::Object(entry.def.0.clone())),
         _ => return,
     };
-    if let Err(error) = gw.send(method, &path, Some(body)).await {
+    if let Err(error) = gw.send(method, &item.write_path(path), Some(body)).await {
         fail(item, "mcp.write", error);
     }
 }

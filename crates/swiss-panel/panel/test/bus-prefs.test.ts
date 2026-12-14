@@ -18,6 +18,7 @@ const memory = vi.hoisted(() => ({ loads: 0 }));
 vi.mock("../src/page-registry.js", () => ({
   initPages: async () => {}, pageHasPendingChanges: () => false, pageUsesSidebar: () => false,
   clockPage: () => {}, watchPluginInventory: () => {}, navigatePage: pages.navigate,
+  watchInventory: () => {}, pluginInventory: () => null,
 }));
 vi.mock("../src/polling.js", () => ({
   loadMemory: async () => { memory.loads++; },

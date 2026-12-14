@@ -169,6 +169,7 @@ const SIG: Record<string, string> = {
   chatQueue: ".chat-compose > .chat-queue > button.chat-queue-head + .chat-queue-list > .chat-queue-row",
   copyBtn: ".tc-turn > .tc-acts > .btn.icon.copy-btn",
   chatStats: ".chat-compose > .chat-stats > button.chat-ctx[aria-haspopup=dialog] > svg.chat-ring",
+  pickFace: ".chat-acts > .btn > .pick-name + .pick-effort + svg",
   wsSide: "aside.ws-side > .ws-side-head > .sec-cap",
   wsHead: "header.ws-head > .ws-head-row h1.ws-title",
   wsSplit: ".ws-split > section.ws-pane.fixed.start + .grip.x[role=separator] + section.ws-pane",
@@ -195,6 +196,7 @@ const SIG: Record<string, string> = {
   timeline: ".tl .tl-item",
   flow: ".fl > .fl-step > .fl-row > .fl-sum",
   flowProse: ".fl > .fl-prose",
+  flowNest: ".fl > .fl-nest > .fl > .fl-step",
   flowIO: ".fl-io > .fl-io-part > .fl-io-label",
   flowHead: ".fl-head > .fl-facts.lead",
   factLine: ".fl-facts > .fl-fact + .fl-sep",
@@ -211,6 +213,7 @@ const SIG: Record<string, string> = {
   openFieldSheet: "[data-demo=field]",
   anchoredMenu: ".pane-actions [data-demo=anchored]",
   toTop: "[data-demo=totop]",
+  floatDock: "[data-demo=float]",
 };
 
 const settle = (): Promise<void> => new Promise((r) => { setTimeout(r, 0); });

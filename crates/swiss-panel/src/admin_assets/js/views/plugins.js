@@ -38,6 +38,8 @@ import { onPluginInventory, pluginInventory, reloadPluginInventory } from "../pa
 import { tr, trn } from "../i18n.js";
 import { card, dot, emptyNode, pageFoot, paneBody, paneHead, row, section, sw, tag } from "../ui/index.js";
                                                
+                                                  
+import { markRow, openAction } from "../assistant/page-actions.js";
 
 let busy                          = {}; // plugin id -> true while its own toggle is in flight
 let painted = ""; // the structural signature of the drawn list; a change means rebuild
@@ -225,6 +227,19 @@ export async function mount()                {
 }
 export async function refresh()                { await mount(); }
 export function countText()         { return chipText(); }
+
+/** SPEC §panel.assistant Page hooks: the plugins by id with their state; open marks one. */
+export function agentContext()                          {
+  return {
+    plugins: rows().map((p) => ({
+      name: p.id, label: p.label, kind: p.kind, version: p.version, enabled: p.enabled, state: p.state, pages: p.pages,
+      ...(p.requiresMet === false ? { requires: p.requires || [] } : {}),
+    })),
+  };
+}
+export function agentActions()               {
+  return [openAction("plugin", () => rows().map((p) => p.id), (id) => markRow("plugin", id))];
+}
 export function unmount() {
   if (stopInventory) stopInventory();
   stopInventory = null;

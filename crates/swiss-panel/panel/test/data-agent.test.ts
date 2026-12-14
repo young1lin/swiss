@@ -133,6 +133,18 @@ function q<T extends HTMLElement = HTMLElement>(sel: string): T {
 }
 
 function bodyText(): string { return q("#dbAgentBody").textContent || ""; }
+/** A picker root row's label and the value it holds. */
+function cells(b: HTMLElement): (string | null | undefined)[] { return [b.querySelector(".menu-label")?.textContent, b.querySelector(".menu-value")?.textContent]; }
+
+/** The context ring's card, opened: its Compact conversation. */
+function compactAct(): HTMLButtonElement {
+  const ring = q<HTMLButtonElement>("#dbAgentStats .chat-ctx");
+  if (ring.getAttribute("aria-expanded") !== "true") ring.click();
+  return q<HTMLButtonElement>("#dbAgentStats [data-compact]");
+}
+
+/** What a connection's context route answers in the compaction tests. */
+const CTX = [200, { ok: true, bytes: 41_943, cap: 1_048_576, system: 30_000, tools: 11_943 }] as [number, unknown];
 
 async function ask(text: string): Promise<void> {
   q<HTMLTextAreaElement>("#dbAgentAsk").value = text;
@@ -1259,13 +1271,16 @@ describe("around the conversation (SPEC §data.agent)", () => {
     let frames: string[] = [];
     route = (c) => {
       if (c.path === "/api/llm/db/conversation?agent=db&conn=c-shop") return [200, { ok: true, runId: 41 }];
+      if (c.path.startsWith("/api/llm/db/context?")) return CTX;
       if (c.path === "/api/llm/history/runs/41/dialogue") return [200, dialogue(41, "count the posts", "Three posts.")];
       if (c.method === "POST" && c.path === "/api/llm/db/compact") return [200, { __sse: frames }];
       if (c.method === "POST" && c.path === "/api/llm/db/stream") return [200, { __sse: [sseFrame("done", { ok: true, runId: 43, ms: 1, turns: 1, tokensIn: 1, tokensOut: 1 })] }];
       return undefined;
     };
     await openOn("c-shop");
-    expect(q<HTMLButtonElement>("#dbAgentCompact").disabled).toBe(false);
+    expect(document.querySelector("#dbAgentCompact"), "the head has no Compact button").toBeNull();
+    expect(compactAct().disabled).toBe(false);
+    q<HTMLButtonElement>("#dbAgentStats .chat-ctx").click();
     frames = [
       sseFrame("run", { runId: 43, from: 41, agent: "db", conn: "c-shop", compacting: true }),
       sseFrame("delta", { kind: "text", text: "## Requests" }),
@@ -1290,6 +1305,7 @@ describe("around the conversation (SPEC §data.agent)", () => {
     let open = 51;
     route = (c) => {
       if (c.path === "/api/llm/db/conversation?agent=db&conn=f-shop") return [200, { ok: true, runId: open }];
+      if (c.path.startsWith("/api/llm/db/context?")) return CTX;
       if (c.path === "/api/llm/history/runs/51/dialogue") return [200, dialogue(51, "count the posts", "Three posts.")];
       if (c.method === "POST" && c.path === "/api/llm/db/compact") return [200, { __sse: [
         sseFrame("run", { runId: 52, from: 51, agent: "db", conn: "f-shop", compacting: true }),
@@ -1300,7 +1316,7 @@ describe("around the conversation (SPEC §data.agent)", () => {
       return undefined;
     };
     await openOn("f-shop");
-    q<HTMLButtonElement>("#dbAgentCompact").click();
+    compactAct().click();
     await settle();
     expect(sent("/api/llm/db/compact")).toEqual([{ agent: "db", conn: "f-shop", runId: 51 }]);
     const box = q("[data-dbcompact='51']");
@@ -1308,11 +1324,12 @@ describe("around the conversation (SPEC §data.agent)", () => {
     expect(box.textContent, "the half-written checkpoint is dropped").not.toContain("## Req");
     await ask("and the users?");
     expect((sent("/api/llm/db/stream")[0] as { runId?: number }).runId, "the old run goes on").toBe(51);
-    // A fresh conversation has nothing to compact: the button is off and the command says so.
+    // A fresh conversation has nothing to compact: the action is off and the command says so.
     q<HTMLButtonElement>("#dbAgentNew").click();
     await settle();
     open = 0;
-    expect(q<HTMLButtonElement>("#dbAgentCompact").disabled).toBe(true);
+    expect(compactAct().disabled).toBe(true);
+    q<HTMLButtonElement>("#dbAgentStats .chat-ctx").click();
     await ask("/compact");
     expect(sent("/api/llm/db/compact")).toHaveLength(1);
     expect(q("#toast").textContent).toContain(tr("dataAgent.compactNone"));
@@ -1323,12 +1340,13 @@ describe("around the conversation (SPEC §data.agent)", () => {
     const wire = liveBody();
     route = (c) => {
       if (c.path === "/api/llm/db/conversation?agent=db&conn=k-shop") return [200, { ok: true, runId: 91 }];
+      if (c.path.startsWith("/api/llm/db/context?")) return CTX;
       if (c.path === "/api/llm/history/runs/91/dialogue") return [200, dialogue(91, "count the posts", "Three posts.")];
       if (c.method === "POST" && c.path === "/api/llm/db/compact") return [200, { __live: wire.body }];
       return undefined;
     };
     await openOn("k-shop");
-    q<HTMLButtonElement>("#dbAgentCompact").click();
+    compactAct().click();
     await settle();
     const round = q<HTMLButtonElement>("#dbAgentSend");
     q<HTMLTextAreaElement>("#dbAgentAsk").value = "typed meanwhile";
@@ -1634,13 +1652,13 @@ describe("around the conversation (SPEC §data.agent)", () => {
     expect(bodyText()).not.toContain("The model answering changed");
     const button = q<HTMLButtonElement>("#dbAgentModel");
     expect(button.hidden).toBe(false);
-    expect(button.textContent, "the agent's own model; its effort unset reads max").toBe("glm-5.3 " + tr("dataAgent.effort.max"));
+    expect(button.getAttribute("aria-label"), "the agent's own model; its effort unset reads max").toBe("glm-5.3 · " + tr("dataAgent.effort.max"));
     await ask("count the posts");
     expect(sent("/api/llm/db/stream")[0]).toMatchObject({ runId: 71, provider: "glm", model: "glm-5.3", effort: "max" });
     // The Model row opens every provider's chat models under its name, the current one checked.
     button.click();
     const rows = (): HTMLButtonElement[] => Array.from(document.querySelectorAll<HTMLButtonElement>("#menu button"));
-    expect(rows().map((b) => b.textContent)).toEqual([tr("dataAgent.modelRow", { model: "glm-5.3" }), tr("dataAgent.effortRow", { effort: tr("dataAgent.effort.max") })]);
+    expect(rows().map(cells)).toEqual([[tr("dataAgent.modelRow"), "glm-5.3"], [tr("dataAgent.effortRow"), tr("dataAgent.effort.max")]]);
     rows()[0].click();
     expect(Array.from(document.querySelectorAll("#menu .menu-rows .menu-head")).map((n) => n.textContent)).toEqual(["glm", "deepseek"]);
     expect(rows().map((b) => b.textContent), "never an embedding model").toEqual(["glm-5.3-flash", "glm-5.3", "deepseek-v4"]);
@@ -1652,14 +1670,14 @@ describe("around the conversation (SPEC §data.agent)", () => {
     expect(rows().filter((b) => !b.hidden).map((b) => b.textContent)).toEqual(["deepseek-v4"]);
     rows()[2].click();
     expect(document.getElementById("menu")).toBeNull();
-    expect(button.textContent).toBe("deepseek-v4 " + tr("dataAgent.effort.max"));
+    expect(button.getAttribute("aria-label")).toBe("deepseek-v4 · " + tr("dataAgent.effort.max"));
     // The Effort row: low to max, the current one checked.
     button.click();
     rows()[1].click();
     expect(rows().map((b) => b.textContent)).toEqual(["low", "medium", "high", "max"].map((e) => tr("dataAgent.effort." + e)));
     expect(rows().filter((b) => b.classList.contains("on")).map((b) => b.textContent)).toEqual([tr("dataAgent.effort.max")]);
     rows()[2].click();
-    expect(button.textContent).toBe("deepseek-v4 " + tr("dataAgent.effort.high"));
+    expect(button.getAttribute("aria-label")).toBe("deepseek-v4 · " + tr("dataAgent.effort.high"));
     const pick = { provider: "deepseek", model: "deepseek-v4", effort: "high" };
     expect(JSON.parse(localStorage.getItem("swiss.dbAgent.model.db") || "null")).toEqual(pick);
     // A send and a compaction name the pick (a carry-on too: carryOn sends the same).
@@ -1670,7 +1688,7 @@ describe("around the conversation (SPEC §data.agent)", () => {
     // A pick its provider no longer offers gives way to the agent's own model; its effort stays.
     localStorage.setItem("swiss.dbAgent.model.db", JSON.stringify({ provider: "gone", model: "x", effort: "low" }));
     agent.renderDbAgent();
-    expect(button.textContent).toBe("glm-5.3 " + tr("dataAgent.effort.low"));
+    expect(button.getAttribute("aria-label")).toBe("glm-5.3 · " + tr("dataAgent.effort.low"));
   });
 
   it("a model's provider entry names it beside Send and in the menu, a model that takes no effort shows none, and the ring reads against a window smaller than the budget", async () => {
@@ -1700,13 +1718,13 @@ describe("around the conversation (SPEC §data.agent)", () => {
     };
     await openOn("w-shop");
     const button = q<HTMLButtonElement>("#dbAgentModel");
-    expect(button.textContent, "the entry's name, not the id").toBe("GLM-5.3 " + tr("dataAgent.effort.high"));
+    expect(button.getAttribute("aria-label"), "the entry's name, not the id").toBe("GLM-5.3 · " + tr("dataAgent.effort.high"));
     expect(button.title.startsWith("glm-5.3 - "), "the id one hover away").toBe(true);
     // 6,150 tokens against the model's 64K window, not the default budget's 256K (2%).
     expect(q("#dbAgentStats .chat-ctx").textContent).toBe("9%");
     const rows = (): HTMLButtonElement[] => Array.from(document.querySelectorAll<HTMLButtonElement>("#menu button"));
     button.click();
-    expect(rows().map((b) => b.textContent)).toEqual([tr("dataAgent.modelRow", { model: "GLM-5.3" }), tr("dataAgent.effortRow", { effort: tr("dataAgent.effort.high") })]);
+    expect(rows().map(cells)).toEqual([[tr("dataAgent.modelRow"), "GLM-5.3"], [tr("dataAgent.effortRow"), tr("dataAgent.effort.high")]]);
     rows()[0].click();
     expect(rows().map((b) => [b.textContent, b.title]), "a name with its id as the title; no name reads the id").toEqual([
       ["GLM-5.3", "glm-5.3"], ["GLM-5.3 Air", "glm-5.3-air"], ["glm-bare", "glm-bare"],
@@ -1718,13 +1736,14 @@ describe("around the conversation (SPEC §data.agent)", () => {
     expect(rows().filter((b) => !b.hidden).map((b) => b.textContent)).toEqual(["GLM-5.3 Air"]);
     rows()[1].click();
     // A model that takes no effort: the button names it alone and the menu has no Effort row.
-    expect(button.textContent).toBe("GLM-5.3 Air");
+    expect(button.getAttribute("aria-label")).toBe("GLM-5.3 Air");
+    expect(button.querySelector(".pick-effort")).toBeNull();
     button.click();
-    expect(rows().map((b) => b.textContent)).toEqual([tr("dataAgent.modelRow", { model: "GLM-5.3 Air" })]);
+    expect(rows().map(cells)).toEqual([[tr("dataAgent.modelRow"), "GLM-5.3 Air"]]);
     rows()[0].click();
     rows()[2].click();
     // The effort was kept for the next model that takes one.
-    expect(button.textContent).toBe("glm-bare " + tr("dataAgent.effort.high"));
+    expect(button.getAttribute("aria-label")).toBe("glm-bare · " + tr("dataAgent.effort.high"));
   });
 });
 

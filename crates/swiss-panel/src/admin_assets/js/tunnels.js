@@ -31,6 +31,9 @@ import { openConnSheet, openRuleSheet } from "./tunnel-sheets.js";
 import { currentView } from "./ui-state.js";
 import { clearTunBusy, clearTunView, setTunBusy, setTunDragging, setTunDraggingGroup, setTunPendingGroup, setMountedTunScope, tunBusyOf, tunDragging, tunDraggingGroup, tunFolds, mountedTunScope } from "./tunnel-state.js";
 import { tr, trn } from "./i18n.js";
+import { tunResponse } from "./tunnel-state.js";
+                                                 
+import { markRow, openAction } from "./assistant/page-actions.js";
 import { closeMenu, dot, iconBtn, menuOpen, moreBtn, paneBody, paneHead, popupMenu } from "./ui/index.js";
 import { actionBtn, setActionBtn } from "./ui/action.js";
 
@@ -470,4 +473,35 @@ function unmountTunnelsPage() {
   clearTunView();
 }
 
-export { assignTunScoped, deleteConn, deleteRule, forceFreePort, mountTunnelsPage, moveTunRow, patchTunnels, refreshTunnelsPage, renderTunnels, ruleAct, saveTunOrder, startAllRules, stopAllRules, testConn, tunCfg, tunnelsCountText, unmountTunnelsPage, wireTunnels, withTunBusy };
+/** SPEC §panel.assistant Page hooks: SSH connections on #tunnels, port forwards on
+ *  #tunnel-forwards. A failure reason stays off: it is the far side's words. */
+function tunnelsAgentContext(scope                   )                          {
+  const data = tunResponse();
+  const conns = data ? data.connections : [];
+  if (scope === "conns") {
+    return {
+      connections: conns.map((c) => ({
+        name: c.name, host: c.host, port: c.port, user: c.username, state: c.state, forwards: c.ruleCount, group: c.group ?? null,
+      })),
+    };
+  }
+  return {
+    forwards: (data ? data.rules : []).map((r) => ({
+      name: r.name, localPort: r.localPort, target: r.targetHost + ":" + r.targetPort, connection: r.connectionName,
+      enabled: r.enabled, state: r.state, group: r.group ?? null,
+    })),
+  };
+}
+function tunnelsAgentActions(scope                   )               {
+  const conns = scope === "conns";
+  const list = ()                                                => {
+    const data = tunResponse();
+    return data ? (conns ? data.connections : data.rules) : [];
+  };
+  return [openAction(conns ? "SSH connection" : "port forward", () => list().map((x) => x.name), (name) => {
+    const hit = list().find((x) => x.name === name);
+    return hit ? markRow(conns ? "conn" : "rule", hit.id) : { highlighted: false };
+  })];
+}
+
+export { assignTunScoped, deleteConn, deleteRule, forceFreePort, mountTunnelsPage, moveTunRow, patchTunnels, refreshTunnelsPage, renderTunnels, ruleAct, saveTunOrder, startAllRules, stopAllRules, testConn, tunCfg, tunnelsAgentActions, tunnelsAgentContext, tunnelsCountText, unmountTunnelsPage, wireTunnels, withTunBusy };

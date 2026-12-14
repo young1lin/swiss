@@ -6,7 +6,7 @@ Part 04 of [§host](README.md), chapter 0004 of the [swiss specification](../../
 
 `swiss start | stop | restart | status | logs | token | creds | open | gui | export | import
 <file> | skill list [--json] | skill install [<name>... | --all | --installed] | autostart [on|off] |
-path [on|off] | update | serve | remote … | run … | process … | api <METHOD> <path> [json | --body-file <path|->] | secret set <name> [--from <source>] | secret ask <name>... [--wait <seconds>] | connect <claude|codex|cursor> [--mcp <name>]... [--replace] | setup …`. Options: `-p/--port` (start: listen and save as default; others: which instance),
+path [on|off] | update | serve | remote … | run … | process … | agent run … | api <METHOD> <path> [json | --body-file <path|->] | tool list [--json] | tool call <name> [json | --body-file <path|->] [--yes operate] [--allow configure,exec] | secret set <name> [--from <source>] | secret ask <name>... [--wait <seconds>] | connect <claude|codex|cursor> [--mcp <name>]... [--replace] | setup …`. Options: `-p/--port` (start: listen and save as default; others: which instance),
 `-f` (start: foreground; logs: follow), `--no-open`, `-n/--lines` (default 200), `--force`,
 `--json`, `-h`, `-v`. `swiss --help` is the reference text; `remote` and `run` are §remote,
 `process` is §process.cli.
@@ -15,6 +15,22 @@ path [on|off] | update | serve | remote … | run … | process … | api <METHO
   `--body-file` takes the body from a file, or stdin for `-`, rather than argv, where a value lands
   in the process list and the transcript and Windows PowerShell 5.1 strips its quotes. A file or
   stdin may carry a BOM or be UTF-16, which is what that shell writes.
+- **`tool`** — `list` prints every declared tool's name, module, effect, whether it is serving,
+  and its label (`--json` is those fields as one JSON document). `call` posts
+  `{args, actor: "cli"}` to `POST /api/tools/{name}/call` and prints the answer as one JSON
+  document. The actor is `cli`: the login name stays off the record. There is no server-side
+  approval. At a console, an operate, configure or exec call whose class the flags do not cover
+  prints the arguments and asks `[y/N]`. The answer is read from the console (`CONIN$`,
+  `/dev/tty`), not from stdin, so a piped body still asks the human. The question is printed
+  on stderr, so there is a console only while stderr is a terminal too: on Windows a shell an
+  agent drives has a hidden console behind piped stdio, and that counts as none.
+  `--yes operate` covers operate only. `--allow` covers the classes it names (`configure`,
+  `exec`, and `operate`). A read never asks. Exit 0: the tool answered ok. 1: it answered not
+  ok, or the gateway did not. 2: refused before the call (usage, an unknown tool, or the human
+  said no). 3: the call needed a human and there was no console; the call is on stderr.
+- **`agent run`** — one task for a builtin agent, or for an assistant (§llm.cli). `--yes operate`
+  and `--allow configure,exec` cover those classes for an assistant. At a console an uncovered
+  call asks `[y/N]`; with no console the run exits 3 and lists the calls that needed a human.
 - **`secret set`** — stores one vault secret (§host.vault) with its value off the command line. The
   value comes from `--from <source>` (`env:VAR`, `file:PATH`, `dotenv:PATH#KEY`, a relative path
   resolving against the working directory and a leading `~/` against the home directory) or piped
@@ -35,6 +51,9 @@ path [on|off] | update | serve | remote … | run … | process … | api <METHO
   to open, it says so and names the two other ways: forward the port over SSH and open the panel,
   or pipe the value into `swiss secret set` from the human's own shell. The page shows one row
   per missing name, the name fixed and the value focused, and it does not store anything by itself.
+  `--request <id>` instead reads the value of an assistant's parked secret request with echo
+  off at the console (as `tool` defines it), stores it, and answers the request `stored`; an
+  empty line declines it. With no console it exits 3 and the request stays parked.
 - **`connect`** — points Claude, Codex or Cursor at this gateway's MCPs. Claude is configured by
   `claude mcp add --transport http -s user`, so `$CLAUDE_CONFIG_DIR` is honoured. Codex is a
   `[mcp_servers.<name>]` block in `$CODEX_HOME/config.toml` (`type`, `url`, and

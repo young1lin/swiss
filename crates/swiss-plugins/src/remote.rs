@@ -164,6 +164,7 @@ impl PluginFactory for RemotePlugin {
             // level refusal). Exec actions answer honestly when the transport
             // is missing.
             requires: Vec::new(),
+            tools: crate::assistant_tools::remote_tools(),
         }
     }
 

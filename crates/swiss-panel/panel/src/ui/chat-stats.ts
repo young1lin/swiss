@@ -25,7 +25,8 @@
  *             the cache, written to it (when any) and output, each exactly;
  *   context   a ring that fills as the next request nears the agent's budget, its percent
  *             beside it; its card what fills it - the system prompt, the tool definitions and
- *             the messages, on a bar and a row each, under a note the caller gives.
+ *             the messages, on a bar and a row each, under a note the caller gives - and, for
+ *             a caller that compacts, Compact conversation (off while `compactable` says no).
  *
  * One card is open at a time, above the line over its pill; Escape or a press outside closes
  * it. The caller keeps the counts and hands them over whole (set); the line hides while there
@@ -79,6 +80,8 @@ export interface ChatStats {
   node: HTMLElement;
   /** Paint these counts (null: hide the line). An open card follows them. */
   set(u: ChatUsage | null): void;
+  /** Whether the context card's Compact conversation can run now (a caller with `compact`). */
+  compactable(on: boolean): void;
 }
 
 type Card = "activity" | "tokens" | "ctx";
@@ -178,7 +181,7 @@ function ring(): { svg: SVGSVGElement; arc: SVGCircleElement } {
   return { svg, arc };
 }
 
-export function chatStats(o: { id?: string; note?: string } = {}): ChatStats {
+export function chatStats(o: { id?: string; note?: string; compact?: () => void } = {}): ChatStats {
   const popId = (o.id || "chat") + "-pop";
   const pill = (stat: string): HTMLButtonElement =>
     h("button", { type: "button", class: "chat-stat", data: { stat }, aria: { haspopup: "dialog", expanded: "false", controls: popId } }) as HTMLButtonElement;
@@ -192,12 +195,15 @@ export function chatStats(o: { id?: string; note?: string } = {}): ChatStats {
   const triggers: Record<Card, HTMLButtonElement> = { activity, tokens, ctx: button };
   let shown: ChatUsage | null = null;
   let open: Card | null = null;
+  let canCompact = false;
 
   /** A pill's words: one reading, or two a quiet dot apart; the whole is its name and title. */
   const read = (el: HTMLButtonElement, icon: string, first: string, second: string | null): void => {
     const whole = second == null ? first : first + " · " + second;
+    // The second reading is the one a narrow pane drops (ui.css): the title keeps it whole.
     el.replaceChildren(iconNode(icon), h("span", { class: "chat-stat-label" }, first,
-      second == null ? null : h("span", { class: "chat-stat-sep", aria: { hidden: "true" } }, "·"), second));
+      second == null ? null : h("span", { class: "chat-stat-sep", aria: { hidden: "true" } }, "·"),
+      second == null ? null : h("span", { class: "chat-stat-second" }, second)));
     el.setAttribute("aria-label", whole);
     el.title = whole;
   };
@@ -265,7 +271,19 @@ export function chatStats(o: { id?: string; note?: string } = {}): ChatStats {
       bar,
       h("dl", { class: "chat-pop-rows" }, parts.map(([part, label, bytes]) =>
         row(part, [h("i", { class: "chat-ctx-key", data: { part } }), label], g.part(bytes)))),
-      o.note ? h("p", { class: "chat-pop-note" }, o.note) : null);
+      o.note ? h("p", { class: "chat-pop-note" }, o.note) : null,
+      o.compact ? compactAct() : null);
+  };
+  /** The card's one action: the card closes, then the caller compacts. */
+  const compactAct = (): HTMLElement => {
+    const act = h("button", { type: "button", class: "btn chat-pop-act", data: { compact: "" },
+      title: tr("ui.chat.compactTip"), disabled: !canCompact }, tr("ui.chat.compact")) as HTMLButtonElement;
+    act.onclick = (): void => {
+      if (!canCompact) return;
+      close();
+      o.compact?.();
+    };
+    return act;
   };
 
   /** Over its pill, inside the line: centred on the pill, held within the line's width. */
@@ -318,6 +336,12 @@ export function chatStats(o: { id?: string; note?: string } = {}): ChatStats {
     triggers[which].onclick = (): void => { if (open === which) close(); else show(which); };
   }
 
+  const compactable = (on: boolean): void => {
+    if (canCompact === on) return;
+    canCompact = on;
+    if (open === "ctx") paintPop();
+  };
+
   const set = (u: ChatUsage | null): void => {
     shown = u;
     node.hidden = !u || (!u.steps && !u.context);
@@ -349,5 +373,5 @@ export function chatStats(o: { id?: string; note?: string } = {}): ChatStats {
     if (triggers[open].hidden || triggers[open].disabled) close();
     else { paintPop(); place(); }
   };
-  return { node, set };
+  return { node, set, compactable };
 }

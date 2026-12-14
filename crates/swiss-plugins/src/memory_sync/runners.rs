@@ -125,6 +125,9 @@ pub fn runner(llm: &LlmState, name: &str) -> Result<Box<dyn Ask>, String> {
         Runtime::Claude => Box::new(ClaudeAsk { agent, telemetry: config.telemetry.clone(), history: llm.history() }),
         Runtime::Pi => Box::new(PiAsk { agent, history: llm.history() }),
         Runtime::Db => return Err(format!("{name} is a DB agent: it serves the Data page alone; name a task agent here")),
+        Runtime::Assistant => {
+            return Err(format!("{name} is an assistant agent: it serves the window and swiss agent run"))
+        }
     })
 }
 

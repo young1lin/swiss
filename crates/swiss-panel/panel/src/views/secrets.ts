@@ -34,6 +34,10 @@
    replace is a store under the same name. The row's ⋯ → Replace value… points the one form
    at the row, the primary reads Replace whenever the typed name is already stored, and the
    gateway rebuilds every MCP that references the name - the toast names them.
+
+   An assistant's request (SPEC §panel.settings, §panel.assistant): `#secrets?req=<id>` opens the
+   secret dialog on the request the server holds. The page reads its fields from the server, so
+   no reason ever sits in a URL; a request no longer waiting says so.
    ================================================================================================ */
 import type { ApiSecretWriteResponse } from "../types/api.js";
 import type { GroupCfg, GroupSlice } from "../types/dom.js";
@@ -48,6 +52,11 @@ import { assignMember, lastGroup, loadCollapsed, mountGroup, newGroupFlow, remem
 import { tr, trn } from "../i18n.js";
 import { btn, iconBtn, inlineForm, moreBtn, paneBody, paneHead, popupMenu, row, section } from "../ui/index.js";
 import { actionBtn } from "../ui/action.js";
+import { call } from "./llm-core.js";
+import { secretFrame } from "../assistant/approval.js";
+import { askSecret } from "../assistant/secret-dialog.js";
+import type { PageAction } from "../types/dom.js";
+import { mark, markRow, notListed, openAction, showAction } from "../assistant/page-actions.js";
 
 let painted = ""; // structural signature of the drawn list; a change means the rows move
 let collapsed: Record<string, boolean> = {}; // the secrets fold map, loaded once before the first paint
@@ -449,19 +458,86 @@ function followVault(): void {
   };
 }
 
+/** The request a link names (`#secrets?req=<id>`), or null. */
+function askedRequest(): string | null {
+  const raw = location.hash.replace(/^#\/?/, "");
+  if (!raw.includes("?")) return null;
+  const id = new URLSearchParams(raw.slice(raw.indexOf("?") + 1)).get("req") || "";
+  return /^\d{1,20}$/.test(id) ? id : null;
+}
+
+let reqOpen: string | null = null;
+
+/** Open the secret dialog on the request the link names. Once it closes, the address drops the
+ *  request so a reload does not ask again. */
+async function openAsked(): Promise<void> {
+  const id = askedRequest();
+  if (!id || reqOpen === id) return;
+  reqOpen = id;
+  const r = await call<Record<string, unknown>>("GET", "/api/llm/assistant/requests/" + encodeURIComponent(id));
+  const f = r.data ? secretFrame(r.data) : null;
+  if (!f) toast(tr("assistant.secret.gone"), true);
+  else if (await askSecret(f) === "stored") { await loadSecrets(); render(); }
+  reqOpen = null;
+  if (askedRequest() === id) history.replaceState(null, "", "#secrets");
+}
+
+/** The page is open when a new link arrives: the router keeps the page and only the query moves. */
+function onHash(): void { void openAsked(); }
+
 export async function mount() {
   collapsed = loadCollapsed("secrets"); // before the first paint, so folded groups never flash open
   followVault();
+  window.addEventListener("hashchange", onHash);
   await loadSecrets();
   render();
+  void openAsked();
 }
 export async function refresh() { await loadSecrets(); render(); }
 export function countText() {
   const n = secrets.list.length;
   return trn(n, "secrets.nSecrets.one", "secrets.nSecrets.other");
 }
+/** SPEC §panel.assistant Page hooks: names and groups, the only things this page knows. open
+ *  marks one; prefill_store puts a name in the store form and the cursor in the value box, so
+ *  the human types the value and stores it. Nothing here stores, replaces or removes. */
+export function agentContext(): Record<string, unknown> {
+  return { secrets: secrets.list.map((name) => ({ name, group: groupOfName(name) })), groups: secrets.groups };
+}
+export function agentActions(): PageAction[] {
+  const input = {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "the secret's name; a stored one is replaced only when the human stores" },
+      group: { type: "string", description: "a group page_context lists" },
+    },
+    required: ["name"],
+    additionalProperties: false,
+  };
+  return [
+    openAction("secret", () => secrets.list, (name) => markRow("secret", name)),
+    showAction("prefill_store", "Put a secret's name in this page's store form and the cursor in its value box, for the human to type the value and store it. Never stores.", input, (args) => {
+      const name = typeof args.name === "string" ? args.name.trim() : "";
+      const nameBox = document.getElementById("skName") as HTMLInputElement | null;
+      const valueBox = document.getElementById("skValue") as HTMLInputElement | null;
+      if (!name) throw new Error("name is empty");
+      if (!nameBox || !valueBox) throw new Error("the store form is not drawn");
+      const group = typeof args.group === "string" ? args.group : "";
+      if (group && !secrets.groups.includes(group)) throw notListed("group", group);
+      nameBox.value = name;
+      const sel = document.getElementById("skGroup") as HTMLSelectElement | null;
+      if (sel && group) sel.value = group;
+      syncStoreLabel();
+      mark(nameBox);
+      valueBox.focus();
+      return { prefilled: name, replaces: secrets.list.includes(name) };
+    }),
+  ];
+}
+
 export function unmount() {
   painted = "";
+  window.removeEventListener("hashchange", onHash);
   if (stopVault) { stopVault(); stopVault = null; }
 }
 

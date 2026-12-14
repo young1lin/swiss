@@ -79,6 +79,7 @@ impl FakeFactory {
                 routes: vec![format!("/api/{id}")],
                 restart_on_config_change: true,
                 requires: Vec::new(),
+                tools: Vec::new(),
             },
             counters,
             fail_start: AtomicBool::new(false),
@@ -164,6 +165,7 @@ fn fake_descriptor(id: &str) -> PluginDescriptor {
         routes: vec![format!("/api/{id}")],
         restart_on_config_change: true,
         requires: Vec::new(),
+        tools: Vec::new(),
     }
 }
 
@@ -556,6 +558,7 @@ async fn full_app_with_store(
     // installs into it, the mounted router reads it.
     let process_state = swiss_process::api::ProcessState::new();
     let mut host = PluginHost::new(config_store);
+    host.set_tools(services.tools.clone());
     let deps = builtin::BuiltinDeps {
         registry: registry.clone(),
         managed: managed.clone(),
@@ -1655,7 +1658,9 @@ async fn enabled_plugins_keep_every_api_shape_they_had() {
 fn route_ownership_is_longest_prefix_at_segment_boundaries() {
     let dir = scratch_dir("owner");
     let _ = dir;
+    let services = swiss_host::services::RuntimeServices::new(swiss_host::services::BootInfo::default());
     let mut host = PluginHost::new(ConfigStore::memory(json!({})));
+    host.set_tools(services.tools.clone());
     builtin::register_all(
         &mut host,
         &builtin::BuiltinDeps {
@@ -1690,9 +1695,7 @@ fn route_ownership_is_longest_prefix_at_segment_boundaries() {
                 ))),
                 None,
             ),
-            services: swiss_host::services::RuntimeServices::new(
-                swiss_host::services::BootInfo::default(),
-            ),
+            services,
             call_log: Arc::new(swiss_mcp::calls::CallLog::at(dir.join("calls"))),
             traffic: Arc::new(swiss_mcp::traffic::TrafficLog::memory()),
             logs_dir: dir.join("logs"),

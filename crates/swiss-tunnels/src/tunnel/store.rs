@@ -538,6 +538,29 @@ impl TunnelStore {
         Ok(def)
     }
 
+    /// Recheck inside the same store lock as the save; a manager may have awaited a stop.
+    pub(super) fn check_connection(&self, id: &str, expected: Option<&str>) -> Result<(), String> {
+        if let Some(expected) = expected {
+            let current = self.conns.iter().find(|c| c.id == id);
+            if current.is_none_or(|c| self.conns.iter().any(|other| other.id != id && other.name == c.name)
+                || swiss_host::config_store::plan_version(&c.to_json()) != expected) {
+                return Err(swiss_host::config_store::PLAN_CHANGED.into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_rule(&self, id: &str, expected: Option<&str>) -> Result<(), String> {
+        if let Some(expected) = expected {
+            let current = self.rules.iter().find(|r| r.id == id);
+            if current.is_none_or(|r| self.rules.iter().any(|other| other.id != id && other.name == r.name)
+                || swiss_host::config_store::plan_version(&r.to_json()) != expected) {
+                return Err(swiss_host::config_store::PLAN_CHANGED.into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn update_connection(&mut self, id: &str, input: &ConnInput) -> Result<SshConnDef, String> {
         let Some(i) = self.conns.iter().position(|c| c.id == id) else {
             return Err(format!("unknown SSH connection: {id}"));

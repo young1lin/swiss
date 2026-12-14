@@ -25,6 +25,7 @@ import dataMongo from "./en/data-mongo.js";
 import data from "./en/data.js";
 import ops from "./en/ops.js";
 import shell from "./en/shell.js";
+import assistant from "./en/assistant.js";
 
 const en: Record<string, string> = {
   ...memory,
@@ -34,6 +35,7 @@ const en: Record<string, string> = {
   ...data,
   ...ops,
   ...shell,
+  ...assistant,
 };
 
 export default en;

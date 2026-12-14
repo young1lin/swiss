@@ -33,10 +33,12 @@
 //! and the agent's own Test never joins one.
 
 
+mod ask;
 mod routes;
 mod text;
 mod tools;
 
+pub use ask::{DataAsk, DATA_ASK};
 pub use routes::{compact, context, conversations, open_conversation, reopen, stream};
 pub(crate) use {text::DbKind, tools::DbTools};
 

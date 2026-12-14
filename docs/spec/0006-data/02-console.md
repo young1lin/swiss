@@ -155,7 +155,8 @@ of its own (below) and every kind the connection's memory; the pane, the convers
 History, Memory and Compact are one.
 Code: `crates/swiss-plugins/src/llm_db/` (snapshot, tools, routes), `llm_db_memory.rs` (the
 memory), the `db` runtime and its prompt in `crates/swiss-llm/src/agent.rs`, and the panel's
-`data-agent.ts` and `data-agent-memory.ts`, with `dbAgentStatement` in `data-sql.ts`.
+`chat/data-agent.ts` (re-exported by `data-agent.ts`) and `data-agent-memory.ts`, with
+`dbAgentStatement` in `data-sql.ts`.
 
 - **The pane.** Folded until the reader opens it - the head's sparkles button, or the edge's
   strip - then a column after the page's main one (`chatPane`, §panel.ui), its width and fold
@@ -569,7 +570,9 @@ memory), the `db` runtime and its prompt in `crates/swiss-llm/src/agent.rs`, and
   front again, the open note too (back to the list when it is gone)
   (`the_memory_saves_reads_and_deletes_a_note_and_the_page_hears_each_change`,
   `a_note_saves_reads_back_and_lists_in_the_index`).
-- **Compact.** The head's Compact button, or `/compact` in the box with what to keep after
+- **Compact.** *Compact conversation* in the context ring's card (`chatStats`'s `compact`,
+  §panel.ui; the head has no button for it, its glyph read as full screen or shrink), or
+  `/compact` in the box with what to keep after
   it - a "/" at the box's start lists it above the box with what it does, Tab or Enter
   completing it as `/compact ` and sending nothing, Enter on `/compact` typed whole running
   it (`chatPane`'s `commands`, §panel.ui) - condenses the open conversation into a checkpoint and carries the dialogue on from it
@@ -586,10 +589,14 @@ memory), the `db` runtime and its prompt in `crates/swiss-llm/src/agent.rs`, and
   (`a_compaction_carries_the_dialogue_on_from_its_checkpoint`,
   `a_failed_compaction_reopens_the_old_conversation`).
 - **Model and effort.** Beside Send, a button names the model the conversation answers with
-  and how hard it thinks, *glm-5.3 Max* and a chevron up (dsh's composer button,
-  `#dbAgentModel`). Its menu has two rows. *Model · <model>* opens every provider's chat models
+  and how hard it thinks, *glm-5.3* then *Max* in the muted tone, the effort the first to give
+  way when the row is narrow, and a chevron up (dsh's composer button, `#dbAgentModel`; its
+  accessible name *glm-5.3 · Max*). Its menu has dsh's two rows, each its label, the value it
+  holds muted at its end and a chevron: *Model* opens every provider's chat models
   under the provider's name, never an embedding model, the current one checked, with a find
-  box over them. *Effort · <word>* opens Low, Medium, High and Max. The button and the menu read
+  box over them; *Effort* opens Low, Medium, High and Max. Escape in a list goes back to the
+  two rows, and Escape there to the button. The assistant window draws the same button and
+  menu (`model-pick.ts`, §panel.assistant). The button and the menu read
   a model by the name its provider entry gives it (*GLM-5.3 Max*), its id one hover away and
   matched by the find box; a model its entry lists as taking no thinking effort shows no effort
   word and its menu has no Effort row, the pick's effort kept for the next model that takes one. The pick is the reader's,
@@ -664,6 +671,14 @@ memory), the `db` runtime and its prompt in `crates/swiss-llm/src/agent.rs`, and
   `the_write_switch_is_in_the_snapshot_and_a_flip_is_told_once`, swiss-it's
   `run_agent_write_commits_narrow_writes_and_holds_the_rest`, `the Writes switch beside the
   model`).
+- **From the assistant.** A `data_ask` (§llm.assistant Data asks) runs a db agent conversation
+  of its own scope, task `assistant.data` with the connection as subject, so it never continues
+  or closes the page's own conversation. It opens on the connection's snapshot with no schema in
+  view and writes staged (the switch the page sends never reaches it), and its consoles are the
+  server-owned ones, saved as an agent's are. Its `db` frames ride the assistant's stream tagged
+  with the connection: with Data in front on that connection the window hands them to this page,
+  which applies them as its own, and otherwise the window tells what was staged in a line
+  (`data_ask_stages_every_write`, `assistant-window`).
 - **Routes** (§llm.api): `POST /api/llm/db/stream`, `GET /api/llm/db/conversation`, `GET
   /api/llm/db/conversations`, `GET /api/llm/db/context`, `POST /api/llm/db/reopen`,
   `POST /api/llm/db/compact`, and the memory's `GET /api/llm/db/memory`, `GET

@@ -130,6 +130,7 @@ pub fn merge_patch(base: &Value, patch: &Value) -> Value {
 pub struct Stored {
     pub row: Value,
     pub config_changes: bool,
+    pub config_basis: Option<String>,
     /// The plugin's own validator refused the merged row.
     pub invalid: Option<String>,
     /// The merged row saves, and these are true of it.
@@ -156,6 +157,7 @@ pub async fn read_named(
         let mut stored = Stored { row: row.clone(), ..Stored::default() };
         if let Some(patch) = &entry.config {
             let held = gw.get(&config_path(id)).await?;
+            stored.config_basis = Some(patch_version(&held["config"], patch));
             let merged = merge_patch(&held["config"], patch);
             stored.config_changes = merged != held["config"];
             if stored.config_changes && may_dry_run {
@@ -167,6 +169,20 @@ pub async fn read_named(
         named.insert(id.clone(), stored);
     }
     Ok(named)
+}
+
+/// Only fields the merge patch can replace are guarded. Edits to sibling keys still merge.
+fn patch_version(current: &Value, patch: &Value) -> String {
+    fn touched(current: Option<&Value>, patch: &Value) -> Value {
+        if let Some(fields) = patch.as_object().filter(|_| current.is_none_or(Value::is_object)) {
+            let base = current.and_then(Value::as_object);
+            return Value::Object(fields.iter().map(|(key, value)| {
+                (key.clone(), touched(base.and_then(|obj| obj.get(key)), value))
+            }).collect());
+        }
+        json!([current.is_some(), current])
+    }
+    swiss_host::config_store::plan_version(&touched(Some(current), patch))
 }
 
 fn config_path(id: &str) -> String {
@@ -308,7 +324,7 @@ pub async fn write(gw: &Gateway, entry: &PluginEntry, item: &mut Item) {
         None => Ok(()),
     };
     let wrote = match (wrote, entry.enabled) {
-        (Ok(()), Some(wanted)) => write_toggle(gw, &id, wanted).await,
+        (Ok(()), Some(wanted)) => write_toggle(gw, &id, wanted, item.expected.as_ref().and_then(|v| v["enabled"].as_bool())).await,
         (wrote, _) => wrote,
     };
     if let Err(error) = wrote {
@@ -322,6 +338,11 @@ async fn write_config(gw: &Gateway, id: &str, patch: &Value, item: &mut Item) ->
     let path = config_path(id);
     for _ in 0..=CONFLICT_RETRIES {
         let held = gw.get(&path).await?;
+        if let Some(expected) = item.expected.as_ref().and_then(|v| v["config"].as_str()) {
+            if patch_version(&held["config"], patch) != expected {
+                return Err(swiss_host::config_store::PLAN_CHANGED.into());
+            }
+        }
         let merged = merge_patch(&held["config"], patch);
         if merged == held["config"] {
             return Ok(());
@@ -347,11 +368,14 @@ async fn write_config(gw: &Gateway, id: &str, patch: &Value, item: &mut Item) ->
 
 /// The revision moves on a write to any plugin, the config just written included, so each try reads
 /// it again along with whether the turn is still needed.
-async fn write_toggle(gw: &Gateway, id: &str, wanted: bool) -> Result<(), String> {
+async fn write_toggle(gw: &Gateway, id: &str, wanted: bool, expected: Option<bool>) -> Result<(), String> {
     for _ in 0..=CONFLICT_RETRIES {
         let inventory = gw.get("/api/plugins").await?;
         let rows = rows_of(&inventory);
         let row = rows.get(id).ok_or("the plugin left the gateway's inventory")?;
+        if expected.is_some_and(|enabled| row["enabled"] != enabled) {
+            return Err(swiss_host::config_store::PLAN_CHANGED.into());
+        }
         let Some(turn) = toggle_for(Some(wanted), row) else {
             return Ok(());
         };

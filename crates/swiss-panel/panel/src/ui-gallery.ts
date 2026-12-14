@@ -35,10 +35,10 @@ import { SCENES } from "./ui-scenes.js";
 import { graphEngine } from "./graph-engine.js";
 import {
   actionBtn, anchoredMenu, btn, card, catChip, chatPane, chatQueue, chatStats, checkField, checkGrid, checkRow, closeMenu, closeSheet, decodeStrings, dock, docHead, dot, editDetail, editLine, editList, editSub,
-  emptyNode, factLine, failNote, field, filterInput, flow, flowHead, flowIO, flowProse, flowToggle, form, formActions, formCap, formFold, graphView, groupNode, heldDot, hint, iconBtn, iconNode,
+  emptyNode, factLine, failNote, field, filterInput, flow, flowHead, flowIO, flowNest, flowProse, flowToggle, form, formActions, formCap, formFold, graphView, groupNode, heldDot, hint, iconBtn, iconNode,
   initSelects, redacted, initSheet, inlineForm, jsonCodeNode, diffNode, kvRow, markdownNode, menuOpen, moreBtn, note, objTab, openFieldSheet,
-  grip, pageFoot, pager, pair, pane, paneHead, pickList, pickRow, popupMenu, refLink, relTime, resHead, resultChart, row, section,
-  scrollBox, seg, sheet, sheetOpen, showSheet, sideRow, spinner, split, sw, tag, timeline, timelineMeta, timelineToggle, toTop,
+  grip, pageFoot, pager, pair, pane, paneHead, pickFace, pickList, pickRow, popupMenu, refLink, relTime, resHead, resultChart, row, section,
+  scrollBox, seg, sheet, sheetOpen, showSheet, sideRow, spinner, split, sw, tag, timeline, timelineMeta, timelineToggle, toTop, floatDock,
   speaker, textNode, tokenCodeNode, transcript, transcriptText, transcriptTurn, toolChip, valueBlock, proseText, codeSchemeFor, workspace, wsBar, wsHead, wsScroll, wsSide, wsSplit,
 } from "./ui/index.js";
 import type { DotState, FlowStep, GraphEdge, GraphGroup, GraphKey, GraphNode, TimelineItem } from "./ui/index.js";
@@ -283,6 +283,11 @@ function sampleFlow(): HChild[] {
       { id: "f1", lead: "brain", title: tr("gallery.d.flowRound"), summary: tr("gallery.s.tThink"), meta: "3.2 s" },
       flowProse(markdownNode(tr("gallery.s.tFinal"))),
       { id: "f2", lead: "file", title: "read_file", mono: true, summary: "notes.md :1+40", summaryMono: true, meta: "120 ms" },
+      { id: "f5", lead: "database", title: "data_ask", mono: true, summary: tr("gallery.d.flowNested"), meta: "2.1 s" },
+      flowNest({}, flow([
+        { id: "f5a", lead: "list", title: "list_tables", mono: true, meta: "60 ms" },
+        { id: "f5b", lead: "terminal", title: "run_sql", mono: true, meta: "1.4 s" },
+      ])),
       { id: "f3", lead: "search", title: "grep", mono: true, summary: "idempotency src/", summaryMono: true, meta: "40 ms",
         status: { text: tr("gallery.d.error"), tone: "bad" } },
       { id: "f4", lead: "terminal", title: "exec", mono: true, summary: "cargo test -p orders", summaryMono: true, live: true, meta: "3.0 s" },
@@ -435,6 +440,8 @@ function chatSample(): HTMLElement {
     context: { bytes: 352_000, cap: 1_048_576, system: 30_000, tools: 6_400, limit: 256_000, used: 86_200, perByte: 0.24 },
   });
   const queued = chatQueue({ onSteer: (q) => { queued.steer(q.id, true); }, onDelete: () => undefined });
+  const modelPick = btn("", { kind: "ghost" });
+  fill(modelPick, ...pickFace(MODEL_SAMPLES[0][0], tr("dataAgent.effort.high")));
   queued.steer(queued.add(tr("gallery.d.chatQueued1")).id, true);
   queued.add(tr("gallery.d.chatQueued2"));
   const references = [CONN_SAMPLE, tr("dataAgent.sqlContext", { n: 28 })].map(label => {
@@ -456,7 +463,7 @@ function chatSample(): HTMLElement {
     queued: queued.node,
     commands: [{ name: "compact", arg: tr("gallery.d.chatCmdArg"), hint: tr("gallery.d.chatCmdHint") }],
     controls: [btn(tr("dataAgent.writes.stage"), { kind: "ghost", icon: "pencil" })],
-    actions: [btn(AGENT_SAMPLE, { kind: "ghost", icon: "chevron-up" }), iconBtn("arrow-up", tr("gallery.d.chatSend"), { kind: "primary" })],
+    actions: [modelPick, iconBtn("arrow-up", tr("gallery.d.chatSend"), { kind: "primary" })],
     stats: stats.node,
   });
   return h("div", { style: "display: flex; height: 520px" },
@@ -574,7 +581,7 @@ function catalogue(now: number): HTMLElement {
     entry(["workspace", "grip", "wsSide", "wsHead", "wsSplit", "wsBar", "wsScroll", "pickList", "pickRow", "catChip", "docHead", "markdownNode", "refLink"],
       tk("gallery.c.workspace"), tk("gallery.c.workspaceNote"), [], card(workspaceSample(now))),
     entry(["dock"], tk("gallery.c.dock"), tk("gallery.c.dockNote"), [], dockSample()),
-    entry(["chatPane", "chatCommands", "chatQueue", "chatStats", "copyBtn"], tk("gallery.c.chat"), tk("gallery.c.chatNote"), [], chatSample()),
+    entry(["chatPane", "chatCommands", "chatQueue", "chatStats", "pickFace", "copyBtn"], tk("gallery.c.chat"), tk("gallery.c.chatNote"), [], chatSample()),
     entry(["resultChart"], tk("gallery.c.chart"), tk("gallery.c.chartNote"), [], card(resultChart({
       title: tr("gallery.d.chartTitle"), kind: "scatter", xLabel: "x", yLabel: "y",
       aggregation: tr("analysis.observations"), points: [{ label: "1", x: 1, value: -4 }, { label: "2", x: 2, value: 7 }, { label: "2", x: 2, value: 3 }, { label: "100", x: 100, value: 9 }],
@@ -619,7 +626,7 @@ function catalogue(now: number): HTMLElement {
       timeline(sampleCalls(now), { now, open: new Set(["g3"]), body: callBody }),
       timeline(sampleHits(now), { now }),
     ]),
-    entry(["flow", "flowProse", "flowIO", "flowHead", "factLine", "scrollBox"], tk("gallery.c.flow"), tk("gallery.c.flowNote"), [], sampleFlow()),
+    entry(["flow", "flowProse", "flowNest", "flowIO", "flowHead", "factLine", "scrollBox"], tk("gallery.c.flow"), tk("gallery.c.flowNote"), [], sampleFlow()),
     entry(["jsonCodeNode", "tokenCodeNode", "valueBlock", "proseText"], tk("gallery.c.code"), tk("gallery.c.codeNote"), [
       [tr("gallery.st.codeOneLine"), valueBlock({ label: tr("gallery.d.arguments"), tools: [iconBtn("copy", tr("gallery.d.copy"), { ghost: true }), moreBtn(tr("gallery.d.more"))] },
         jsonCodeNode({ status: "open", limit: 20 }, false, { oneLine: true }).node)],
@@ -686,7 +693,7 @@ function catalogue(now: number): HTMLElement {
           field({ label: tr("gallery.d.port"), control: h("input", { type: "text", value: PORT_SAMPLE }) })),
         formActions(btn(tr("gallery.d.save"), { kind: "primary" }))))),
       section({ cap: tr("gallery.d.inForce") }, card(kvRow(tr("gallery.d.host"), HOST_SAMPLE, { mono: true }), kvRow(tr("gallery.d.port"), PORT_SAMPLE, { mono: true }))))),
-    entry(["popupMenu", "sheet", "openFieldSheet", "toTop"], tk("gallery.c.floating"), tk("gallery.c.floatingNote"), [
+    entry(["popupMenu", "sheet", "openFieldSheet", "toTop", "floatDock"], tk("gallery.c.floating"), tk("gallery.c.floatingNote"), [
       [tr("gallery.st.menu"), btn(tr("gallery.d.openMenu"), { icon: "ellipsis", data: { demo: "menu" } })],
       [tr("gallery.st.menuFind"), btn(tr("gallery.d.openMenu"), { icon: "search", data: { demo: "menufind" } })],
       [tr("gallery.st.sheet"), btn(tr("gallery.d.openSheet"), { data: { demo: "sheet" } })],
@@ -694,6 +701,7 @@ function catalogue(now: number): HTMLElement {
       [tr("gallery.st.fieldSheet"), btn(tr("gallery.d.openFieldSheet"), { data: { demo: "field" } })],
       // The real one is on this page already: it shows once the page is a screen down.
       [tr("gallery.st.toTop"), btn(tr("gallery.d.toEnd"), { data: { demo: "totop" } })],
+      [tr("gallery.st.float"), btn(tr("gallery.d.openFloat"), { data: { demo: "float" } })],
     ]),
     entry(["emptyNode"], tk("gallery.c.empty"), tk("gallery.c.emptyNote"), [], card(emptyNode({ icon: "plug", title: tr("gallery.d.emptyTitle"), hint: tr("gallery.d.emptyHint"), action: tr("gallery.d.emptyAction") }))),
     entry(["iconNode"], tk("gallery.c.icons"), tk("gallery.c.iconsNote"), icons.map((id): [string, HChild] => [id, iconNode(id)])),
@@ -745,6 +753,22 @@ function openDemoAnchored(anchor: HTMLElement): void {
 function scrollToEnd(): void {
   const p = appNode().querySelector<HTMLElement>("main.pane");
   if (p) p.scrollTop = p.scrollHeight;
+}
+
+let demoFloat: ReturnType<typeof floatDock> | null = null;
+
+/** A floating dock over the gallery: its button and its window, a short pane inside. A second
+ *  click on the demo takes the first away. Remembered under the gallery's own key. */
+function openDemoFloat(): void {
+  if (demoFloat) {
+    demoFloat.dispose();
+    demoFloat = null;
+    return;
+  }
+  const body = h("div", null, card(note(tr("gallery.d.floatBody"))));
+  demoFloat = floatDock({ key: "swiss_gallery_float", id: "galleryFloat", icon: "sparkles", label: tr("gallery.st.float"), body, size: { w: 360, h: 280 }, min: { w: 280, h: 200 } });
+  document.body.append(demoFloat.button, demoFloat.win);
+  demoFloat.open();
 }
 
 function openDemoSheet(): void {
@@ -808,7 +832,7 @@ function render(): void {
   const scene = SCENES.find((s) => "scene-" + s.id === current);
   fill(appNode(), h("div", { class: "workbench" }, bar(current), scene ? scene.build(now) : catalogue(now)));
   // Every render builds a new pane, so its back-to-top button is rebuilt with it (SPEC §panel.ui).
-  document.querySelectorAll(".to-top").forEach((b) => { b.remove(); });
+  document.querySelectorAll(".to-top, .float-btn, .float-win").forEach((b) => { b.remove(); });
   const scroller = appNode().querySelector<HTMLElement>("main.pane");
   if (scroller) document.body.appendChild(toTop(scroller));
   document.title = tr("gallery.docTitle");
@@ -840,6 +864,7 @@ function onClick(e: MouseEvent): void {
     else if (demo.dataset.demo === "chat") openDemoChat();
     else if (demo.dataset.demo === "anchored") openDemoAnchored(demo);
     else if (demo.dataset.demo === "totop") scrollToEnd();
+    else if (demo.dataset.demo === "float") openDemoFloat();
     return;
   }
   const sum = t.closest(".tl-sum");

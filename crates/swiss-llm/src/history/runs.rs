@@ -344,6 +344,56 @@ impl LlmHistory {
         Some(body.and_then(|v| v["body"].as_str().map(str::to_string)).unwrap_or_default())
     }
 
+    /// File what the consumer froze when this conversation opened: an opaque text,
+    /// read back by [Self::frozen_of] after a restart. Filing again replaces it.
+    pub async fn set_frozen(&self, run_id: i64, frozen: &str) -> Result<(), String> {
+        // The reservation must have landed: the update needs its row.
+        self.flush().await;
+        let frozen = frozen.to_string();
+        let estimated = frozen.len() + 64;
+        let (reply, receipt) = tokio::sync::oneshot::channel::<Result<(), String>>();
+        // The lifecycle lane: a conversation that cannot file its freeze does not open.
+        let submitted = self.store.submit_exempt(estimated, move |pool| {
+            Box::pin(async move {
+                let filed = sqlx::query("UPDATE run SET frozen = ? WHERE id = ? AND kind = 1")
+                    .bind(&frozen)
+                    .bind(run_id)
+                    .execute(&pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let answer = if filed.rows_affected() > 0 { Ok(()) } else { Err(format!("no conversation {run_id}")) };
+                let _ = reply.send(answer);
+                Ok(())
+            })
+        });
+        match submitted {
+            Ok(()) => match receipt.await {
+                Ok(answer) => answer,
+                Err(_) => Err("the freeze reply was lost; the conversation's tools are unproven".to_string()),
+            },
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// What [Self::set_frozen] filed for this run. `Ok(None)` when it filed nothing or the
+    /// row predates the column. `Err` when the store cannot answer: the consumer must not
+    /// take that as "nothing filed" and freeze over what is there.
+    pub async fn frozen_of(&self, run_id: i64) -> Result<Option<String>, String> {
+        self.flush().await;
+        self.store
+            .query(move |pool| {
+                Box::pin(async move {
+                    let row = sqlx::query("SELECT frozen FROM run WHERE id = ?").bind(run_id).fetch_optional(&pool).await?;
+                    match row {
+                        Some(row) => row.try_get::<Option<String>, _>(0),
+                        None => Ok(None),
+                    }
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())
+    }
+
     /// The last sealed request's canonical tool definitions, sorted by name for
     /// inspection independently of its provider wire. Missing or
     /// unreadable history is unknown, never a reason to reject a conversation.

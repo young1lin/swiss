@@ -143,6 +143,7 @@ impl PluginFactory for MemoryPlugin {
             // Notes, search and the MCP work without it; the semantic tier and sync runs
             // need its embedding block and agents.
             requires: vec![crate::llm::PLUGIN_ID.into()],
+            tools: crate::assistant_tools::memory_tools(),
         }
     }
 

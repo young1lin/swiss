@@ -57,7 +57,9 @@ function parsed(html: string): HTMLElement {
   return new DOMParser().parseFromString(html, "text/html").body;
 }
 
-export function markdownNode(src: string, o: { class?: string; copy?: boolean } = {}): HTMLElement {
+/** `draw: false` leaves a diagram's fence as code: text still streaming is redrawn many times
+ *  over and a half-written diagram is no drawing (the final render draws it). */
+export function markdownNode(src: string, o: { class?: string; copy?: boolean; draw?: boolean } = {}): HTMLElement {
   const box = h("div", { class: "md" + (o.class ? " " + o.class : "") });
   box.append(...Array.from(parsed(md.render(src)).childNodes));
   for (const a of Array.from(box.querySelectorAll("a"))) {
@@ -73,7 +75,7 @@ export function markdownNode(src: string, o: { class?: string; copy?: boolean } 
     }
   }
   const fences = Array.from(box.querySelectorAll<HTMLElement>("pre[data-lang=mermaid]"));
-  if (fences.length) void drawDiagrams(fences);
+  if (fences.length && o.draw !== false) void drawDiagrams(fences);
   return box;
 }
 

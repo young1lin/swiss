@@ -38,7 +38,7 @@ export const PROVIDER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,31}$/;
 /** A credential field's only legal shape: one `${secret://name}` or `${ENV_VAR}` reference. */
 const REF_RE = /^\$\{(secret:\/\/[^}\s]+|[A-Za-z_][A-Za-z0-9_]*)\}$/;
 
-                                                         
+                                                                          
 
 const RUNTIME_WORDS                             = {
   builtin: tk("llm.agents.word.builtin"),
@@ -46,6 +46,7 @@ const RUNTIME_WORDS                             = {
   claude: tk("llm.agents.word.claude"),
   pi: tk("llm.agents.word.pi"),
   db: tk("llm.agents.word.db"),
+  "swiss-assistant": tk("llm.agents.word.assistant"),
 };
 
 /** A runtime in one word, for a row or a picker (the Agents page, memory's sync sheet); an
@@ -131,7 +132,7 @@ export async function call   (method                        , path        , body
     const r = await api(path, body === undefined ? { method } : { method, body: JSON.stringify(body) });
     const j          = await r.json().catch(()          => null);
     if (r.ok) return { data: j     , err: "" };
-    return { data: null, err: servedError(j, tr("util.httpN", { n: r.status })) };
+    return { data: null, err: servedError(j, tr("util.httpN", { n: r.status })), status: r.status };
   } catch {
     return { data: null, err: tr("util.requestFailedGatewayRunning") };
   }
@@ -144,7 +145,7 @@ export async function loadStatus()                            {
 /** The agents a task may name (memory's sync, ask and review): every one but a db agent, which
  *  serves the Data page alone (SPEC §data.agent). None while the status is not read. */
 export function taskAgents(s                  )                {
-  return s ? s.agents.filter((a) => a.runtime !== "db") : [];
+  return s ? s.agents.filter((a) => a.runtime !== "db" && a.runtime !== "swiss-assistant") : [];
 }
 
 /** What the Agents page's next Add sheet starts as. */

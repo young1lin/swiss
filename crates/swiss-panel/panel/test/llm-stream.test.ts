@@ -94,6 +94,56 @@ describe("a streaming answer's process", () => {
     }
   });
 
+  it("renders the words as markdown while they stream: a piece shows at once, the next render takes it in", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const wire = streaming();
+    const column = document.createElement("div");
+    const previous = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => new Response(wire.body));
+    let paints = 0;
+    try {
+      const ask = streamAsk("/stream", {}, { alive: () => true, onRunId: () => undefined, onPaint: () => { paints++; } }, (t) => {
+        const node = transcriptTurn(t);
+        column.appendChild(node);
+        return node;
+      }, new AbortController().signal);
+      wire.push("delta", { kind: "text", text: "Two places:\n\n- the `app_dev` tables " });
+      await paint();
+      const md = (): Element => column.querySelector(".tc-turn > .tc-md")!;
+      expect(md().querySelector("li code")?.textContent, "the first piece is markdown already").toBe("app_dev");
+      // A piece inside the render interval rides the last block as it came, at once, the
+      // space the render trimmed off the end kept before it.
+      wire.push("delta", { kind: "text", text: "and" });
+      wire.push("delta", { kind: "text", text: "\n- the **logs**" });
+      await paint();
+      expect(md().textContent).toContain("tables and\n- the **logs**");
+      expect(md().querySelectorAll("li").length).toBe(1);
+      const before = paints;
+      vi.advanceTimersByTime(80);
+      expect(md().querySelectorAll("li").length, "the timer's render takes it in").toBe(2);
+      expect(md().querySelector("li strong")?.textContent).toBe("logs");
+      expect(paints, "the timed render asks the column to follow").toBe(before + 1);
+      // Past the interval a piece renders on arrival.
+      vi.advanceTimersByTime(80);
+      wire.push("delta", { kind: "text", text: "\n\n```sql\nselect 1" });
+      await paint();
+      expect(md().querySelector("pre code")?.textContent).toBe("select 1");
+      expect(md().querySelector(".md-codebox"), "no Copy on a code block still streaming").toBeNull();
+      wire.push("final", { text: "Two places:\n\n- the `app_dev` tables and\n- the **logs**\n\n```sql\nselect 1\n```" });
+      await paint();
+      const turns = column.querySelectorAll(".tc-turn");
+      expect(turns.length, "the final replaces the live turn").toBe(1);
+      expect(turns[0].querySelector(".md-codebox"), "the whole answer's code block copies").not.toBeNull();
+      wire.push("done", { runId: 1, ok: true });
+      wire.end();
+      await expect(ask).resolves.toEqual({});
+    } finally {
+      wire.end();
+      globalThis.fetch = previous;
+      vi.useRealTimers();
+    }
+  });
+
   it("heads each reply with the model's mark once: words between steps and a fold under leading words carry none", async () => {
     const run = async (frames: Array<[string, unknown]>): Promise<HTMLElement> => {
       const wire = streaming();

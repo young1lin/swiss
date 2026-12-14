@@ -22,6 +22,8 @@ import { tr } from "../i18n.js";
 import { btn, card, closeSheet, emptyNode, hint, paneBody, paneHead, row, section, sheet, showSheet, sw } from "../ui/index.js";
 import { aboutSection, handleAboutClick, resetAbout, unwatchAbout, watchAbout } from "./system-about.js";
 import { applySkills, handleSkillsClick, resetSkills, skillsSection } from "./system-skills.js";
+import type { PageAction } from "../types/dom.js";
+import { mark, openAction } from "../assistant/page-actions.js";
 import type { ApiMachineSetting as MachineSetting, ApiSkillsResponse, MachineSettingKey as MachineKey } from "../types/api.js"; // Admin API contracts.
 const machine: Record<MachineKey, MachineSetting | null> = { autostart: null, "user-path": null };
 const busy = new Set<MachineKey>();
@@ -170,6 +172,39 @@ async function mount(): Promise<void> {
   };
 }
 
+/** The sections the page draws now, by the name the assistant uses, found by their caption. */
+function sectionsDrawn(): Map<string, HTMLElement> {
+  const caps: [string, string][] = [
+    ["about", tr("system.about")], ["machine", tr("plugins.thisMachine")],
+    ["skills", tr("system.skills")], ["runtime", tr("system.runtime")],
+  ];
+  const out = new Map<string, HTMLElement>();
+  const pane = document.getElementById("pane");
+  for (const sec of Array.from(pane ? pane.querySelectorAll<HTMLElement>("section") : [])) {
+    const cap = sec.querySelector(".sec-cap")?.textContent || "";
+    const hit = caps.find(([, words]) => words === cap);
+    if (hit && !out.has(hit[0])) out.set(hit[0], sec);
+  }
+  return out;
+}
+
+/** SPEC §panel.assistant Page hooks: the sections and the two machine switches; open marks a
+ *  section. Quit, the switches and the skill buttons stay the human's. */
+function agentContext(): Record<string, unknown> {
+  return {
+    sections: Array.from(sectionsDrawn().keys()),
+    startup: machine.autostart ? machine.autostart.enabled : null,
+    userPath: machine["user-path"] ? machine["user-path"].enabled : null,
+  };
+}
+function agentActions(): PageAction[] {
+  return [openAction("section", () => Array.from(sectionsDrawn().keys()), (name) => {
+    const sec = sectionsDrawn().get(name);
+    if (sec) mark(sec);
+    return { highlighted: !!sec };
+  })];
+}
+
 function unmount(): void {
   generation++;
   unwatchAbout();
@@ -180,4 +215,4 @@ function unmount(): void {
   machine["user-path"] = null;
 }
 
-export { mount, mount as refresh, unmount, openQuitSheet, quitSheetNode, requestQuit, systemBodyNode };
+export { agentActions, agentContext, mount, mount as refresh, unmount, openQuitSheet, quitSheetNode, requestQuit, systemBodyNode };

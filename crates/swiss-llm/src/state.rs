@@ -44,10 +44,8 @@ pub struct LlmState {
     /// withdrawn before its bounded close. None means calls and runs record nothing -
     /// a disabled plugin keeps no database seat open.
     history: RwLock<Option<Arc<LlmHistory>>>,
-    /// The LIVE conversations (SPEC llm.agents Test): one seat per agent whose
-    /// stream is in flight. A seat exists only while its stream drives the loop -
-    /// the cancel route reads it, the loop observes it, every terminal path
-    /// releases it.
+    /// One seat per agent. An assistant reserves it before opening or changing
+    /// a conversation. Once it has a run id, the cancel and steer routes can find it.
     seats: RwLock<HashMap<String, Seat>>,
     /// LLM.CONFIG (SPEC §llm.panel). The composition publishes; a missing hook is silent.
     config_notice: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
@@ -55,10 +53,39 @@ pub struct LlmState {
 
 /// One in-flight conversation.
 struct Seat {
-    run_id: i64,
+    run_id: Option<i64>,
     cancel: Arc<crate::history::CancelFlag>,
     /// What the reader sends while it runs (the steer route posts, the loop takes).
     steer: Arc<crate::history::Steer>,
+}
+
+/// Releases a reserved seat even if its request returns early or is dropped.
+pub struct StreamSeat {
+    state: Arc<LlmState>,
+    agent: String,
+    cancel: Arc<crate::history::CancelFlag>,
+}
+
+impl StreamSeat {
+    /// Publish the id only after the conversation has opened.
+    pub fn attach_run(&self, run_id: i64) -> bool {
+        let Ok(mut seats) = self.state.seats.write() else { return false };
+        let Some(seat) = seats.get_mut(&self.agent) else { return false };
+        if !Arc::ptr_eq(&seat.cancel, &self.cancel) || self.cancel.requested() {
+            return false;
+        }
+        seat.run_id = Some(run_id);
+        true
+    }
+}
+
+impl Drop for StreamSeat {
+    fn drop(&mut self) {
+        let Ok(mut seats) = self.state.seats.write() else { return };
+        if seats.get(&self.agent).is_some_and(|seat| Arc::ptr_eq(&seat.cancel, &self.cancel)) {
+            seats.remove(&self.agent);
+        }
+    }
 }
 
 impl LlmState {
@@ -119,7 +146,7 @@ impl LlmState {
     }
 
     /// Take the seat of a live conversation - ONE in-flight stream per agent
-    /// (a second while one runs is a busy 409). Ok(false) = the agent's seat is
+    /// (a second while one runs is a busy 409). False means the agent's seat is
     /// taken; the caller refuses before touching the provider.
     pub fn seat(
         &self,
@@ -128,12 +155,27 @@ impl LlmState {
         cancel: Arc<crate::history::CancelFlag>,
         steer: Arc<crate::history::Steer>,
     ) -> bool {
+        self.insert_seat(agent, Seat { run_id: Some(run_id), cancel, steer })
+    }
+
+    /// Claim the seat before any writes to conversation or approval state.
+    pub fn reserve_seat(
+        self: &Arc<Self>,
+        agent: String,
+        cancel: Arc<crate::history::CancelFlag>,
+        steer: Arc<crate::history::Steer>,
+    ) -> Option<StreamSeat> {
+        self.insert_seat(&agent, Seat { run_id: None, cancel: cancel.clone(), steer })
+            .then(|| StreamSeat { state: self.clone(), agent, cancel })
+    }
+
+    fn insert_seat(&self, agent: &str, seat: Seat) -> bool {
         match self.seats.write() {
             Ok(mut seats) => {
                 if seats.contains_key(agent) {
                     return false;
                 }
-                seats.insert(agent.to_string(), Seat { run_id, cancel, steer });
+                seats.insert(agent.to_string(), seat);
                 true
             }
             // A poisoned lock means a panic held it mid-write; refusing is the
@@ -158,20 +200,19 @@ impl LlmState {
         self.seats
             .read()
             .ok()
-            .and_then(|seats| seats.values().find(|seat| seat.run_id == run_id).map(|seat| seat.cancel.clone()))
+            .and_then(|seats| seats.values().find(|seat| seat.run_id == Some(run_id)).map(|seat| seat.cancel.clone()))
     }
 
-    /// The inbox of a run in flight, when it is.
-    pub fn steer_of(&self, run_id: i64) -> Option<Arc<crate::history::Steer>> {
-        self.seats
-            .read()
-            .ok()
-            .and_then(|seats| seats.values().find(|seat| seat.run_id == run_id).map(|seat| seat.steer.clone()))
+    /// The seat name and inbox of a run in flight.
+    pub fn steer_of(&self, run_id: i64) -> Option<(String, Arc<crate::history::Steer>)> {
+        self.seats.read().ok().and_then(|seats| {
+            seats.iter().find(|(_, seat)| seat.run_id == Some(run_id)).map(|(name, seat)| (name.clone(), seat.steer.clone()))
+        })
     }
 
     /// The run id currently in flight for an agent (the busy guard's answer).
     pub fn seat_run_of(&self, agent: &str) -> Option<i64> {
-        self.seats.read().ok().and_then(|seats| seats.get(agent).map(|seat| seat.run_id))
+        self.seats.read().ok().and_then(|seats| seats.get(agent).and_then(|seat| seat.run_id))
     }
 
     /// The plugin is stopping: request every live conversation's cancel and drop

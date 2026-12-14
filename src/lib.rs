@@ -21,6 +21,8 @@
 //! terminal, remote, process, memory and llm live in swiss-plugins, which only this crate names.
 
 pub mod adminapi;
+pub mod assistant_catalog;
+pub mod config_tools;
 pub mod agent_cli;
 pub mod app;
 pub mod autostart;
@@ -43,6 +45,7 @@ pub mod setup_cli;
 pub mod skill_install;
 pub mod skill_seats;
 pub mod subsystems;
+pub mod tool_cli;
 pub mod update;
 pub mod update_check;
 pub mod userpath;

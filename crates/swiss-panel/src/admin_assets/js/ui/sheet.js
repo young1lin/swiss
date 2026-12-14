@@ -80,8 +80,9 @@ export function showSheet(node             )       {
  *  key browser, SPEC §panel.pages), on its own backdrop one layer up. It keeps its keys - Escape
  *  closes THIS layer and stops there; before, it reached the shell's Escape chain, which closed
  *  the sheet underneath and left the picker floating over nothing. `paint` (re)draws its dialog
- *  (the picker repaints on every folder it opens); `close` removes the layer. */
-export function stackSheet(onClose             )                                                              {
+ *  (the picker repaints on every folder it opens); `close` removes the layer. `keep`: a click on
+ *  the backdrop does nothing (the secret dialog, which only its own buttons and Escape end). */
+export function stackSheet(onClose             , o                     = {})                                                              {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const back = h("div", { class: "backdrop stacked" });
   back.tabIndex = -1;
@@ -95,7 +96,7 @@ export function stackSheet(onClose             )                                
     if (heldFocus && opener?.isConnected) opener.focus();
     if (onClose) onClose();
   };
-  back.onclick = (e) => { if (e.target === back) close(); };
+  if (!o.keep) back.onclick = (e) => { if (e.target === back) close(); };
   back.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") close();

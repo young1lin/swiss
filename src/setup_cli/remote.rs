@@ -297,7 +297,7 @@ async fn write_target(
         (Status::Created, _) | (_, None) => ("/api/remote/targets".to_string(), new_target(&item.name, entry, endpoint)),
         (_, Some(row)) => (format!("/api/remote/targets/{}", item.name), overlaid(row, entry, endpoint)),
     };
-    if let Err(error) = gw.send(Method::POST, &path, Some(body)).await {
+    if let Err(error) = gw.send(Method::POST, &item.write_path(path), Some(body)).await {
         fail(item, "target.write", literal::mask(&error));
     }
 }

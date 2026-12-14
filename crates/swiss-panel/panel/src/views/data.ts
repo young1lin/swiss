@@ -15,9 +15,11 @@
  */
 
 import { $ } from "../util.js";
-import { dbConnLabel, dbDropAllEdits, dbOkToLeave, dbPendingAll, dbSessionPinned, loadDbView } from "../data-view.js";
+import { dbConnLabel, dbDropAllEdits, dbOkToLeave, dbPendingAll, dbSessionPinned, dbSwitchConn, loadDbView } from "../data-view.js";
 import { dbConsolesRelease } from "../data-tabs.js";
-import { dbConn, dbSuspendView } from "../db-state.js";
+import { dbConn, dbSuspendView, dbTab } from "../db-state.js";
+import type { PageAction } from "../types/dom.js";
+import { openAction } from "../assistant/page-actions.js";
 import { dbPubsubStop } from "../data-pubsub.js";
 import { dbSqlHighlightClear } from "../data-filters.js";
 import { dbGridTrack } from "../data-columns.js";
@@ -28,6 +30,24 @@ export function refresh() { return loadDbView(); }
    of the page unmentioned, and canLeave() asks once with the total rather than once per tab. */
 export function hasPendingChanges() { return dbPendingAll() > 0; }
 export function canLeave() { return !dbPendingAll() || dbOkToLeave(); }
+
+/** SPEC §panel.assistant Page hooks: the connections and the one in front; open switches to a
+ *  connection as its drawer does. Queries and edits stay the human's (or the db agent's, staged). */
+export function agentContext(): Record<string, unknown> {
+  const d = dbConn();
+  return {
+    connections: d.conns.map((c) => ({ name: c.name, label: c.label, dialect: c.dialect, state: c.state, group: c.group })),
+    connection: d.conn,
+    database: d.database || null,
+    tab: d.conn ? dbTab().kind : null,
+  };
+}
+export function agentActions(): PageAction[] {
+  return [openAction("connection", () => dbConn().conns.map((c) => c.name), async (name) => {
+    await dbSwitchConn(name);
+    return { connection: dbConn().conn };
+  })];
+}
 export function unmount() {
   dbSqlHighlightClear();
   dbGridTrack(null);

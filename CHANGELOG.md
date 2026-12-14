@@ -6,6 +6,75 @@ All notable changes to swiss are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Plugins declare the tools an assistant can call. One registry collects them and
+  `GET /api/tools` with `POST /api/tools/{name}/call` dispatches a call through a route,
+  a run, or the plugin's handler (SPEC §host.tools).
+- The tool catalog covers swiss, mcp, tunnels, jobs, data, process, lane, terminal,
+  llm, remote and memory. A tool can dispatch through a route, a run or a handler
+  (SPEC §host.tools).
+- `swiss tool list` and `swiss tool call`. A call asks on the console before an operate,
+  configure or exec the flags do not cover, and exits 3 when there is no console
+  (SPEC §host.cli).
+- The `swiss-assistant` runtime. It asks a provider under `ASSISTANT_PROMPT`, takes
+  `autoApprove`, and refuses `tools`, `secrets` and any approval wider
+  than `operate` (SPEC §llm.assistant).
+- The assistant's loop over the tool set frozen when a conversation opens. A module that
+  stops answers `module.off`, one that starts is missing until the conversation is renewed,
+  and a changed declaration answers `tool.changed`. Operate parks unless it was approved.
+  Configure and exec park in the window unless the send asked for Full access. A call that
+  would change the assistant's own power answers `assistant.self` (SPEC §llm.assistant).
+- The assistant window's access pick: Ask first (the default) or Full access, which runs
+  operate, configure and exec without a card after a confirming dialog. A secret still asks.
+  A send whose approval moved tells the model `Approval now:` (SPEC §llm.assistant,
+  SPEC §panel.assistant).
+- The Data page's agent column lives in `chat/`, and `data-agent.ts` re-exports the names
+  the page and its tests already use.
+- The assistant window's routes: `assistant/stream`, `conversation`, `conversations`,
+  `context`, `reopen` and `compact`. A window conversation is task `assistant`, beside the
+  CLI's `assistant.run` (SPEC §llm.assistant).
+- The `swiss` skill and `SETUP.md` say how to call a tool, run the assistant, and store a
+  credential. A value never goes on argv or into a prompt.
+- `swiss_secret_request`. The assistant asks for a secret by name. The value is typed
+  into the vault with echo off and never enters the prompt, the frame, the decision or
+  the model's answer. A prompt that already holds a credential is refused as
+  `prompt.secret` (SPEC §llm.assistant).
+- `swiss_config_show`, `swiss_config_plan`, `swiss_config_apply` and
+  `swiss_config_remove`. Plan and apply go through setup's core. A plan is kept in
+  memory, the 32 newest, and apply writes only when the diff still matches
+  (SPEC §host.tools).
+- The exec and configure tools: `mcp_call`, `mcp_restore`, `jobs_run`,
+  `tunnels_port_free`, `tunnels_trust`, `swiss_skill_install`, and the remote
+  exec, write, sync and pull runs (SPEC §host.tools).
+- `swiss agent run` drives an assistant. `agents/run/stream` dispatches by runtime. A run
+  with no human denies a call the flags do not cover and lists it as `needsHuman`; the CLI
+  exits 3. `--yes operate` and `--allow configure,exec` cover those classes, and a console
+  approves the rest (SPEC §llm.cli).
+- The assistant's `swiss_config_schema` reads what a fragment for `swiss_config_plan` may say:
+  each section's keys, required fields and rules, or `plugins.<id>` for one plugin's config.
+  So the assistant can create an SSH connection, a remote target or an MCP from a plain ask,
+  the password going through the secret dialog (SPEC §host.tools).
+- The assistant covers the rest of the panel: delete a secret, refresh installed skills,
+  start at sign-in, swiss on PATH, set, rename and move into groups, rename an MCP, list
+  its tools, turn one of them or its resources on or off, clear MCP traffic, and save a
+  scheduled job (exec, since the job runs later unasked) (SPEC §host.tools).
+
+### Changed
+
+- The specification's llm chapter is a directory of parts. Its sections are unchanged (SPEC §llm).
+- The model and effort pick, in the assistant window and the Data pane, is drawn as DSH's:
+  the button reads the model with its effort muted after it, and its menu's Model and Effort
+  rows each show their value muted at the end before a chevron. Escape in a list goes back to
+  the two rows (SPEC §data.agent, SPEC §panel.ui).
+
+### Fixed
+
+- A link in an agent's answer reads in the accent colour; it was drawn white, the colour of a
+  primary button's word, so it vanished on the page.
+- The secret dialog's line in the assistant's words sits inside its card's padding; it was
+  drawn on the card's edge.
+
 ## [0.2.3] - 2026-11-15
 
 ### Added

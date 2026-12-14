@@ -122,12 +122,14 @@ pub async fn check_all(
             ));
         }
         if step.start || step.probe != Probe::None {
-            jobs.push((index, item.name.clone(), &entry.def, step));
+            // Owned, so the check future does not borrow the manifest. A borrowed def
+            // makes this map's future not general enough to sit inside another one.
+            jobs.push((index, item.name.clone(), entry.def.clone(), step));
         }
     }
     let outcomes: Vec<(usize, Result<Option<String>, Failure>)> = stream::iter(jobs)
         .map(|(index, name, def, step)| async move {
-            let outcome = tokio::time::timeout(CHECK_BOUND, run_step(gw, &name, def, step)).await;
+            let outcome = tokio::time::timeout(CHECK_BOUND, run_step(gw, &name, &def, step)).await;
             let outcome = outcome.unwrap_or_else(|_| {
                 Err(Failure {
                     code: "check.timeout",

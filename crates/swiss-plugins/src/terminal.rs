@@ -161,6 +161,7 @@ impl PluginFactory for TerminalPlugin {
             // naming the dependency, and the targets route already says honestly whether
             // remote hosts are reachable.
             requires: Vec::new(),
+            tools: crate::assistant_tools::terminal_tools(),
         }
     }
 

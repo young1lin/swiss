@@ -494,18 +494,26 @@ pub fn names_any(manifest: &Manifest) -> bool {
     !manifest.connections.is_empty() || !manifest.rules.is_empty() || !manifest.targets.is_empty()
 }
 
-pub async fn read_state(gw: &Gateway, manifest: &Manifest, rows: &Rows) -> Result<TunnelState, String> {
+pub async fn read_state(gw: &Gateway, manifest: &Manifest, rows: &Rows, guarded: bool) -> Result<TunnelState, String> {
     if !names_any(manifest) {
         return Ok(TunnelState::default());
     }
     if let Some(reason) = plugin_off_reason(rows, "tunnels") {
         return Ok(TunnelState { off: Some(reason), ..TunnelState::default() });
     }
-    read_rows(gw).await
+    if guarded {
+        tunnel_rows(gw, "/api/tunnels?forPlan=1").await
+    } else {
+        read_rows(gw).await
+    }
 }
 
 pub(super) async fn read_rows(gw: &Gateway) -> Result<TunnelState, String> {
-    let answer = gw.get("/api/tunnels").await?;
+    tunnel_rows(gw, "/api/tunnels").await
+}
+
+async fn tunnel_rows(gw: &Gateway, path: &str) -> Result<TunnelState, String> {
+    let answer = gw.get(path).await?;
     let list = |key: &str| answer[key].as_array().cloned().ok_or_else(|| "the gateway reported no tunnels".to_string());
     Ok(TunnelState { off: None, connections: list("connections")?, rules: list("rules")? })
 }
@@ -855,7 +863,7 @@ async fn write_connection(gw: &Gateway, entry: &ConnectionEntry, item: &mut Item
         };
         (Method::PUT, format!("/api/tunnels/connections/{id}"))
     };
-    match gw.send(method, &path, Some(Value::Object(body))).await {
+    match gw.send(method, &item.write_path(path), Some(Value::Object(body))).await {
         Ok(answer) => {
             if let Some(id) = answer["connection"]["id"].as_str() {
                 ids.insert(item.name.clone(), id.to_string());
@@ -934,7 +942,7 @@ async fn write_rule(
         };
         (Method::PUT, format!("/api/tunnels/rules/{id}"))
     };
-    if let Err(error) = gw.send(method, &path, Some(Value::Object(body))).await {
+    if let Err(error) = gw.send(method, &item.write_path(path), Some(Value::Object(body))).await {
         fail(item, "rule.write", literal::mask(&error));
     }
 }

@@ -12,7 +12,7 @@ old big `AppContext` with a giant `Services` object would be the same mistake re
 
 **Parts.** The sections live in five files beside this one, in reading order:
 
-1. [Plugins, routes and the wire](01-plugins.md) — the plugin contract, its lifecycle, the route trees, the wire rules
+1. [Plugins, routes and the wire](01-plugins.md) — the plugin contract, its lifecycle, the route trees, the wire rules, the assistant's tools
 2. [Access, config and credentials](02-access.md) — the loopback boundary, the session, tokens, the config store, references, the vault
 3. [What the plugins share](03-shared.md) — groups, actions and runs, log storage, capability seats, the memory reading
 4. [The command line](04-command-line.md) — the commands, and configuring a machine from a manifest

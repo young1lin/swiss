@@ -35,11 +35,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Extension, Router};
 use serde_json::{json, Value};
 
 use crate::reply::{admin_error, admin_json, NodeBody};
 use crate::services::runs::{SubmitError, SubmitRequest};
+use crate::services::tools::ToolCaller;
 use crate::services::RuntimeServices;
 
 /// The prefixes this tree owns, reserved against plugin route claims like `/api/plugins`.
@@ -112,7 +113,11 @@ async fn list_runs(State(services): State<Arc<RuntimeServices>>) -> Response {
 }
 
 /// Submit one manual run. 202 + the runId: the work outlives this request by design.
-async fn submit_run(State(services): State<Arc<RuntimeServices>>, body: NodeBody) -> Response {
+async fn submit_run(
+    State(services): State<Arc<RuntimeServices>>,
+    caller: Option<Extension<ToolCaller>>,
+    body: NodeBody,
+) -> Response {
     let Some(action_type) = body.0.get("action").and_then(Value::as_str) else {
         return admin_error(
             StatusCode::BAD_REQUEST,
@@ -132,16 +137,20 @@ async fn submit_run(State(services): State<Arc<RuntimeServices>>, body: NodeBody
         },
     };
     // Who is asking (SPEC §remote.history). /api's credential (SPEC §host.session) says "this machine's CLI or a
-    // signed-in browser", not which person, so this is the caller's own word: the CLI sends cli:<user>@<host>, the panel sends
-    // panel; anything else that omits it is recorded as api.
-    let actor = body
-        .0
-        .get("actor")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|a| !a.is_empty() && a.len() <= 128)
-        .unwrap_or("api")
-        .to_string();
+    // signed-in browser", not which person, so this is the caller's own word: the CLI sends cli, the panel sends
+    // panel; anything else that omits it is recorded as api. A tool call's request carries
+    // its caller (SPEC §host.tools), and that wins over whatever the body says.
+    let actor = match caller {
+        Some(Extension(ToolCaller(caller))) => caller,
+        None => body
+            .0
+            .get("actor")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|a| !a.is_empty() && a.len() <= 128)
+            .unwrap_or("api")
+            .to_string(),
+    };
     let request = SubmitRequest {
         owner: MANUAL_OWNER.to_string(),
         label: body
@@ -481,5 +490,63 @@ async fn history_body(
             "reason": reason,
         })))
         .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use serde_json::{json, Value};
+    use tower::ServiceExt;
+
+    use super::mount;
+    use crate::services::action::{Action, ActionError, ActionOutcome, CancelHandle};
+    use crate::services::tools::ToolCaller;
+    use crate::services::{BootInfo, RuntimeServices};
+
+    struct Done;
+
+    #[async_trait]
+    impl Action for Done {
+        fn type_name(&self) -> &'static str {
+            "test.done"
+        }
+        fn schema(&self) -> Value {
+            json!({ "type": "object" })
+        }
+        async fn execute(&self, _input: &Value, _cancel: CancelHandle) -> Result<ActionOutcome, ActionError> {
+            Ok(ActionOutcome::ok())
+        }
+    }
+
+    async fn submitted_actor(services: &Arc<RuntimeServices>, caller: Option<&str>) -> String {
+        let mut request = Request::post("/api/runs")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "action": "test.done", "actor": "panel" }).to_string()))
+            .expect("request");
+        if let Some(caller) = caller {
+            request.extensions_mut().insert(ToolCaller(caller.to_string()));
+        }
+        let response = mount(services.clone()).oneshot(request).await.expect("answer");
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await.expect("body");
+        let body: Value = serde_json::from_slice(&bytes).expect("json");
+        let id = body["runId"].as_u64().expect("runId");
+        services.runs.get(id).expect("the run is known").actor
+    }
+
+    // SPEC §host.tools: a run submitted through a tool takes its actor from the tool's
+    // caller, never from what the request body claims.
+    #[tokio::test]
+    async fn a_run_submitted_by_a_tool_call_records_the_caller_as_its_actor() {
+        swiss_core::paths::test_home();
+        let services = RuntimeServices::new(BootInfo::default());
+        services.actions.register(Arc::new(Done)).expect("register");
+        assert_eq!(submitted_actor(&services, Some("assistant:7")).await, "assistant:7");
+        assert_eq!(submitted_actor(&services, None).await, "panel", "a request with no caller keeps its own word");
     }
 }

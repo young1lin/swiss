@@ -223,6 +223,11 @@ never shown again, and a forgotten one is re-stored, never revealed.
 - Create in place: an `inlineForm` with a Group select, preselected by the band's `+`.
 - Replace value lives in the row's `⋯`: a store under the same name, after which the gateway
   rebuilds every MCP that references it and the toast names them.
+- `#secrets?req=<id>` opens the assistant's secret dialog (§panel.assistant) on a request the
+  server holds (`GET /api/llm/assistant/requests/{id}`): the fields come from the server, so no
+  reason ever sits in a URL. A request no longer waiting says so in a toast. Once the dialog
+  closes the address drops the request; a link that arrives while the page is open opens it
+  too.
 
 **System** (`views/system.ts`) owns the machine and runtime settings:
 

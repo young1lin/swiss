@@ -60,11 +60,11 @@ export { objTab } from "./tab.js";
                                         
 export { collapseRuns, dayLabel, fmtMs, relTime, timeLabel, timeline, timelineMeta, timelineToggle } from "./timeline.js";
                                                                 
-export { factLine, flow, flowHead, flowIO, flowProse, flowToggle, scrollBox } from "./flow.js";
+export { factLine, flow, flowHead, flowIO, flowNest, flowProse, flowToggle, scrollBox } from "./flow.js";
                                                     
 export { speaker, transcript, transcriptText, transcriptTurn, toolChip } from "./transcript.js";
                                                       
-export { chatAfterWrite, chatCommands, chatFollow, chatGrow, chatPane, chatQueue } from "./chat.js";
+export { chatAfterWrite, chatCommands, chatFollow, chatGrow, chatPane, chatQueue, pickFace } from "./chat.js";
                                                                                                  
 export { chatStats } from "./chat-stats.js";
                                                                          
@@ -78,6 +78,8 @@ export { SCALE_KEY, UI_SCALES, applyScale, scalePref, scaleStep, scaled, scaledC
 export { closeSheet, initSheet, openFieldSheet, sheet, sheetOpen, showSheet, stackSheet } from "./sheet.js";
                                                             
 export { toTop } from "./to-top.js";
+export { floatDock } from "./float.js";
+                                                           
 export { grip, gripFold, gripFolded, gripState } from "./grip.js";
 export { dock, dockShow } from "./dock.js";
                                           

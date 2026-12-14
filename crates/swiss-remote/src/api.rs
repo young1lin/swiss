@@ -35,6 +35,7 @@
 //! a non-empty id is accepted: the tunnels plugin being off must not lock the target
 //! table, and exec says honestly what is missing when it runs.
 
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use axum::extract::{Path, Query, State};
@@ -421,7 +422,7 @@ async fn get_target(State(state): State<Arc<RemoteState>>, Path(id): Path<String
 
 /// The shared write path: strict parse, endpoint check, store write. 400 with the
 /// named reason on refusal - the convention across every management route here.
-async fn write_target(state: &Arc<RemoteState>, id: Option<&str>, body: Value) -> Response {
+async fn write_target(state: &Arc<RemoteState>, id: Option<&str>, body: Value, expected: Option<&str>) -> Response {
     let Some(system) = state.live() else {
         return not_running();
     };
@@ -452,26 +453,36 @@ async fn write_target(state: &Arc<RemoteState>, id: Option<&str>, body: Value) -
             );
         }
     }
-    let written = system.with_store_saving(|store| match id {
-        Some(id) => store.update(id, target.clone()).map(|_| ()),
-        None => store.add(target.clone()).map(|_| ()),
+    let written = system.with_store_saving(|store| {
+        if let Some(expected) = expected {
+            let version = store.get(&target.id).map(|row| swiss_host::config_store::plan_version(&row.to_json()));
+            if version.as_deref().unwrap_or("absent") != expected {
+                return Err(swiss_host::config_store::PLAN_CHANGED.into());
+            }
+        }
+        match id {
+            Some(id) => store.update(id, target.clone()).map(|_| ()),
+            None => store.add(target.clone()).map(|_| ()),
+        }
     });
     match written {
         Ok(()) => admin_json(StatusCode::OK, target.to_json()),
+        Err(err) if err == swiss_host::config_store::PLAN_CHANGED => admin_error(StatusCode::CONFLICT, &err),
         Err(err) => admin_error(StatusCode::BAD_REQUEST, &err),
     }
 }
 
-async fn add_target(State(state): State<Arc<RemoteState>>, Json(body): Json<Value>) -> Response {
-    write_target(&state, None, body).await
+async fn add_target(State(state): State<Arc<RemoteState>>, Query(q): Query<HashMap<String, String>>, Json(body): Json<Value>) -> Response {
+    write_target(&state, None, body, q.get("ifConfig").map(String::as_str)).await
 }
 
 async fn update_target(
     State(state): State<Arc<RemoteState>>,
     Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> Response {
-    write_target(&state, Some(&id), body).await
+    write_target(&state, Some(&id), body, q.get("ifConfig").map(String::as_str)).await
 }
 
 async fn delete_target(State(state): State<Arc<RemoteState>>, Path(id): Path<String>) -> Response {
@@ -593,6 +604,24 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["id"], "build");
     }
+
+    #[tokio::test]
+    async fn assistant_config_remote_guard_compares_only_the_target_being_replaced() {
+        let (_state, _system, router) = app();
+        let collection = "/api/remote/targets";
+        let path = "/api/remote/targets/build";
+        let (status, initial) = send(&router, "POST", &format!("{collection}?ifConfig=absent"), row("build", "conn-1")).await;
+        assert_eq!(status, StatusCode::OK, "{initial}");
+        let version = swiss_host::config_store::plan_version(&initial);
+        let guarded = format!("{path}?ifConfig={version}");
+        assert_eq!(send(&router, "POST", collection, row("other", "conn-1")).await.0, StatusCode::OK);
+        let mut human = initial.clone();
+        human["workspaceRoot"] = json!("/changed");
+        assert_eq!(send(&router, "POST", &guarded, human.clone()).await.0, StatusCode::OK);
+        assert_eq!(send(&router, "POST", &guarded, initial).await.0, StatusCode::CONFLICT);
+        assert_eq!(get_json(&router, path).await.1["workspaceRoot"], human["workspaceRoot"]);
+    }
+
     #[tokio::test]
     async fn the_list_carries_the_group_names_and_rows_can_join() {
         let (_state, system, router) = app();

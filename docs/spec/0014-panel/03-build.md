@@ -39,8 +39,9 @@ nav label, and `moduleDbMessage` for a module-database refusal.
   it only runs on the pre-migration tree, and it refuses once `locales/en` is a directory).
   A prefix lives in exactly one part — `memory`, `llm`, `gallery`, `data-mongo`, `data`
   (every other `data*` prefix, plus `analysis`), `ops` (process, jobs, logs, runs, remote,
-  tunnels, terminal, traffic) and `shell` (the rest) — and `test/i18n-parts.test.ts`
-  enforces that assignment.
+  tunnels, terminal, traffic), `assistant` (the assistant window and its tool labels,
+  §panel.assistant) and `shell` (the rest) — and `test/i18n-parts.test.ts` enforces that
+  assignment.
 - `tr(key, vars)` looks up the active dictionary, then English, then answers the key itself.
   `trn(n, oneKey, otherKey, vars)` picks through `Intl.PluralRules` of the installed locale
   (Chinese has only `other`). `tk(key)` is an identity marker for module-level tables: module

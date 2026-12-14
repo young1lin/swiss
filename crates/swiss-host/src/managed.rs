@@ -426,11 +426,24 @@ impl ManagedStore {
     /// Upsert a config-file MCP override (persisted here so the committed gateway.config.json
     /// keeps its ${ENV} refs).
     pub fn upsert_override(&self, name: &str, def: ServerDef) -> Result<(), String> {
+        self.save_definition(name, def, true, None).map(|_| ())
+    }
+
+    /// Check the persisted definition while holding the writer lock. A live adapter can
+    /// still be stopping after an earlier edit has already reached the store.
+    pub fn save_definition(&self, name: &str, def: ServerDef, override_: bool, expected: Option<(&str, &ServerDef)>) -> Result<bool, String> {
         let mut s = self.state.lock().map_err(|_| "store poisoned")?;
-        if let Some(existing) = s.entries.iter_mut().find(|x| x.name == name) {
+        let entry = s.entries.iter_mut().find(|x| x.name == name);
+        if let Some((version, live)) = expected {
+            let prior = entry.as_deref().map(|e| &e.def).or_else(|| override_.then_some(live));
+            if prior.is_none_or(|def| crate::config_store::plan_version(&def.0) != version) {
+                return Ok(false);
+            }
+        }
+        if let Some(existing) = entry {
             existing.def = def;
-            existing.override_ = true;
-        } else {
+            existing.override_ |= override_;
+        } else if override_ {
             // The override inherits the run/stop state the user already chose for this name,
             // rather than resetting it — an edit that flipped a stopped MCP back on read as the
             // panel ignoring the Stop.
@@ -441,8 +454,10 @@ impl ManagedStore {
                 enabled,
                 override_: true,
             });
+        } else {
+            return Ok(true);
         }
-        self.persist(&s)
+        self.persist(&s).map(|_| true)
     }
 
     pub fn remove(&self, name: &str) -> Result<(), String> {
@@ -490,12 +505,7 @@ impl ManagedStore {
 
     /// Replace a managed MCP's def (used by config edit).
     pub fn update_def(&self, name: &str, def: ServerDef) -> Result<(), String> {
-        let mut s = self.state.lock().map_err(|_| "store poisoned")?;
-        if let Some(e) = s.entries.iter_mut().find(|x| x.name == name) {
-            e.def = def;
-            return self.persist(&s);
-        }
-        Ok(())
+        self.save_definition(name, def, false, None).map(|_| ())
     }
 
     pub fn set_enabled(&self, name: &str, enabled: bool) -> Result<(), String> {

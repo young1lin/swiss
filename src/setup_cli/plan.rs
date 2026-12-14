@@ -53,11 +53,12 @@ pub struct State {
     pub plugin_ids: Vec<String>,
     /// Each named MCP that exists, with its masked definition.
     pub mcps: BTreeMap<String, Value>,
+    pub mcp_versions: BTreeMap<String, String>,
     /// The manifest names MCPs and the plugin that holds them is not serving, for this reason.
     pub mcp_off: Option<String>,
 }
 
-pub async fn read_state(gw: &Gateway, manifest: &Manifest, rows: &Rows, may_dry_run: bool) -> Result<State, String> {
+pub async fn read_state(gw: &Gateway, manifest: &Manifest, rows: &Rows, may_dry_run: bool, guarded: bool) -> Result<State, String> {
     let vault = gw.get("/api/secrets").await?;
     let secrets = vault["secrets"]
         .as_array()
@@ -68,15 +69,17 @@ pub async fn read_state(gw: &Gateway, manifest: &Manifest, rows: &Rows, may_dry_
     let plugins = plugins::read_named(gw, manifest, rows, may_dry_run).await?;
     let plugin_ids = rows.keys().cloned().collect();
     let mcp_off = if manifest.mcps.is_empty() { None } else { plugins::mcp_off_reason(rows) };
-    let mcps = if manifest.mcps.is_empty() || mcp_off.is_some() { BTreeMap::new() } else { read_mcps(gw, manifest).await? };
+    let mut mcp_versions = BTreeMap::new();
+    let mcps = if manifest.mcps.is_empty() || mcp_off.is_some() { BTreeMap::new() }
+        else { read_mcps(gw, manifest, guarded.then_some(&mut mcp_versions)).await? };
     let machine = machine::read_state(gw, &manifest.machine).await;
-    let tunnels = tunnels::read_state(gw, manifest, rows).await?;
+    let tunnels = tunnels::read_state(gw, manifest, rows, guarded).await?;
     let remote = remote::read_state(gw, manifest, rows).await?;
-    Ok(State { secrets, plugins, plugin_ids, mcps, mcp_off, machine, tunnels, remote })
+    Ok(State { secrets, plugins, plugin_ids, mcps, mcp_versions, mcp_off, machine, tunnels, remote })
 }
 
 /// Each named MCP that exists, with its masked definition. Only a serving mcp plugin can say.
-pub async fn read_mcps(gw: &Gateway, manifest: &Manifest) -> Result<BTreeMap<String, Value>, String> {
+pub async fn read_mcps(gw: &Gateway, manifest: &Manifest, mut versions: Option<&mut BTreeMap<String, String>>) -> Result<BTreeMap<String, Value>, String> {
     let listing = gw.get("/api/mcps").await?;
     let existing: BTreeSet<&str> = listing["mcps"]
         .as_array()
@@ -86,10 +89,51 @@ pub async fn read_mcps(gw: &Gateway, manifest: &Manifest) -> Result<BTreeMap<Str
         .collect();
     let mut mcps = BTreeMap::new();
     for name in manifest.mcps.keys().filter(|name| existing.contains(name.as_str())) {
-        let details = gw.get(&format!("/api/mcps/{name}/details")).await?;
+        let query = if versions.is_some() { "?forPlan=1" } else { "" };
+        let details = gw.get(&format!("/api/mcps/{name}/details{query}")).await?;
+        if let Some(versions) = versions.as_deref_mut() {
+            let version = details["configVersion"].as_str().ok_or("the gateway did not supply the MCP configuration version")?;
+            versions.insert(name.clone(), version.into());
+        }
         mcps.insert(name.clone(), details["config"].clone());
     }
     Ok(mcps)
+}
+
+/// Key each precondition by the target Setup actually writes. Runtime telemetry and other
+/// definitions are deliberately absent. An absent target may be created, never overwritten.
+pub(super) fn conditions(manifest: &Manifest, state: &State, items: &mut [Item]) -> Value {
+    let mut basis = json!({});
+    for item in items {
+        let name = item.name.as_str();
+        let guard = match item.kind {
+            "mcp" => json!(state.mcp_versions.get(name).map(String::as_str).unwrap_or("absent")),
+            "plugin" => match state.plugins.get(name) {
+                Some(stored) => {
+                    let mut parts = json!({});
+                    if let Some(config) = &stored.config_basis { parts["config"] = json!(config); }
+                    if manifest.plugins[name].enabled.is_some() { parts["enabled"] = stored.row["enabled"].clone(); }
+                    parts
+                }
+                None => Value::Null,
+            },
+            "connection" | "rule" => {
+                let rows = if item.kind == "connection" { &state.tunnels.connections } else { &state.tunnels.rules };
+                let mut versions: Vec<&str> = rows.iter().filter(|row| row["name"] == name)
+                    .filter_map(|row| row["configVersion"].as_str()).collect();
+                match versions.as_slice() {
+                    [] => json!("absent"),
+                    [one] => json!(one),
+                    _ => { versions.sort_unstable(); json!(versions) }
+                }
+            }
+            "target" => json!(state.remote.targets.get(name).map(swiss_host::config_store::plan_version).unwrap_or_else(|| "absent".into())),
+            _ => continue,
+        };
+        basis[item.kind][name] = guard.clone();
+        item.expected = Some(guard);
+    }
+    basis
 }
 
 /// The value this source holds, as `secret set` would store it, or why not. Holds a value only for

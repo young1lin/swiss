@@ -56,6 +56,15 @@ pub fn scan(text: &str) -> Option<&'static str> {
     SCAN_RULES.iter().copied().find(|rule| hits.iter().any(|hit| hit.rule == *rule))
 }
 
+/// The first span [scan] would refuse, as byte offsets and the rule name. The matched
+/// text stays in `text`; this returns none of it.
+pub fn first_span(text: &str) -> Option<(usize, usize, &'static str)> {
+    let hits = hits(text, false);
+    let rule = SCAN_RULES.iter().copied().find(|rule| hits.iter().any(|hit| hit.rule == *rule))?;
+    let hit = hits.iter().find(|hit| hit.rule == rule)?;
+    Some((hit.start, hit.end, rule))
+}
+
 /// The text with every credential-shaped span replaced by `[redacted:<rule>]`: the
 /// [scan] rules, long mixed-case tokens, short passwords and a URL's password. Text
 /// around a hit is kept byte for byte.

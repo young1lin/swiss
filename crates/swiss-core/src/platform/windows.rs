@@ -1099,6 +1099,48 @@ pub fn process_tree_working_set(roots: &[u32]) -> Option<(u64, usize)> {
     }
 }
 
+/// One line from the console with echo off. An empty line declines the request.
+pub fn read_hidden_line(prompt: &str) -> std::io::Result<Option<String>> {
+    use std::io::{Error, ErrorKind, IsTerminal, Write};
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Console::{GetConsoleMode, ReadConsoleW, SetConsoleMode, CONSOLE_MODE, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT};
+    // Some console hosts require write access to change the input mode.
+    let file = std::fs::OpenOptions::new().read(true).write(true).open("CONIN$")?;
+    if !file.is_terminal() {
+        return Err(Error::other("no console is available"));
+    }
+    let handle = HANDLE(file.as_raw_handle());
+    unsafe {
+        let mut mode = CONSOLE_MODE(0);
+        GetConsoleMode(handle, &mut mode).map_err(Error::other)?;
+        let hidden = CONSOLE_MODE((mode.0 & !ENABLE_ECHO_INPUT.0) | ENABLE_LINE_INPUT.0);
+        SetConsoleMode(handle, hidden).map_err(Error::other)?;
+        let read = (|| {
+            write!(std::io::stderr(), "{prompt}")?;
+            std::io::stderr().flush()?;
+            // Read UTF-16 directly instead of decoding the active input code page as UTF-8.
+            let mut line = Vec::new();
+            let mut chunk = [0u16; 256];
+            loop {
+                let mut count = 0;
+                ReadConsoleW(handle, chunk.as_mut_ptr().cast(), chunk.len() as u32, &mut count, None).map_err(Error::other)?;
+                let part = &chunk[..count as usize];
+                line.extend_from_slice(part);
+                if part.is_empty() || part.ends_with(&[u16::from(b'\n')]) {
+                    break;
+                }
+            }
+            String::from_utf16(&line).map_err(|error| Error::new(ErrorKind::InvalidData, error))
+        })();
+        let restored = SetConsoleMode(handle, mode).map_err(Error::other);
+        let line = read?;
+        restored?;
+        let line = line.trim();
+        Ok((!line.is_empty()).then(|| line.to_owned()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

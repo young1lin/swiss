@@ -25,7 +25,7 @@ import { targetEl } from "../util.js";
 import { fill, h } from "../h.js";
                                       
 import { tr } from "../i18n.js";
-import { factLine, flow, flowIO, flowToggle, fmtMs, formFold, note, scrollBox, speaker, splitJsonBlock, transcriptText, transcriptTurn } from "../ui/index.js";
+import { factLine, flow, flowIO, flowToggle, fmtMs, formFold, markdownNode, note, scrollBox, speaker, splitJsonBlock, transcriptText, transcriptTurn } from "../ui/index.js";
                                                      
 import { firstLine, jsonBlock, stepLine, thinkLine, toolIcon, workSummary } from "./llm-history.js";
 
@@ -47,6 +47,8 @@ import { firstLine, jsonBlock, stepLine, thinkLine, toolIcon, workSummary } from
  *  quick round never flashes the line; past WAIT_HINT_MS the line says Stop is the way out. */
 const WAIT_SHOW_MS = 3000;
 const WAIT_HINT_MS = 20000;
+/** The streaming words' markdown render, at most once in this span (addWords). */
+const WORDS_PAINT_MS = 80;
 
                               
                                                                                       
@@ -54,6 +56,8 @@ const WAIT_HINT_MS = 20000;
                                                                                   
                       
                                                 
+                                                                                                
+                                                 
                                                                                         
                                            
                                                                                             
@@ -64,7 +68,13 @@ const WAIT_HINT_MS = 20000;
                    
  
 
-                                                                                                         
+/** How a stream ended. `code` is the refusal's code when the server refused before streaming
+ *  (`busy`, `mode-frozen`, `assistant.freeze`...), for a caller that says it in its own words. */
+                                
+                                                                                        
+                                                                                                
+                                        
+ 
 
 export async function streamAsk(
   url        ,
@@ -112,9 +122,59 @@ export async function streamAsk(
     processBody.appendChild(node);
     return node;
   };
+  /* The words in flight render as the markdown they are while they stream (2026-11-21: plain
+     text that turned into markdown only at the final read as a jump). One render per
+     WORDS_PAINT_MS at most: between two, a piece shows as it came at the end of the last block,
+     and the next render takes it in. */
+  let wordsTimer                                       = null;
+  let wordsAt = 0;
+  /** How much of the words the last render took (less what it trimmed off the end), and the
+   *  text node carrying the rest until the next render. */
+  let rendered = 0;
+  let unrendered              = null;
+  const paintWords = ()       => {
+    if (wordsTimer) clearTimeout(wordsTimer);
+    wordsTimer = null;
+    unrendered = null;
+    if (!answerEl) return;
+    wordsAt = Date.now();
+    rendered = answerText.trimEnd().length;
+    const next = markdownNode(answerText, { class: "tc-md", draw: false });
+    // A turn opened on an empty piece has no body yet: the first words give it one.
+    const body = answerEl.querySelector(":scope > .tc-md");
+    if (body) body.replaceWith(next);
+    else answerEl.append(next);
+    // A render the timer made lands after its frame's paint: the column follows it too.
+    hooks.onPaint?.();
+  };
+  const addWords = (text        )       => {
+    answerText += text;
+    if (Date.now() - wordsAt >= WORDS_PAINT_MS) { paintWords(); return; }
+    // The last block the words run on: a paragraph, a heading, a list item, a code block's code.
+    let tail                 = answerEl?.querySelector(":scope > .tc-md") ?? null;
+    while (tail?.lastElementChild) {
+      const last          = tail.lastElementChild;
+      const inCode = last.tagName === "CODE" && tail.tagName === "PRE";
+      if (!inCode && !/^(UL|OL|LI|BLOCKQUOTE|P|H[1-6]|PRE)$/.test(last.tagName)) break;
+      tail = last;
+    }
+    if (!tail) { paintWords(); return; }
+    if (!unrendered) {
+      unrendered = document.createTextNode("");
+      tail.append(unrendered);
+    }
+    unrendered.data = answerText.slice(rendered);
+    wordsTimer ??= setTimeout(paintWords, WORDS_PAINT_MS);
+  };
+  const dropWordsTimer = ()       => {
+    if (wordsTimer) clearTimeout(wordsTimer);
+    wordsTimer = null;
+    unrendered = null;
+  };
   /** A round moving on to its tool asks: what it said stays where it was said, now
    *  the markdown it is (as History renders a round's prose in place). */
   const closeWords = ()       => {
+    dropWordsTimer();
     if (answerEl && answerText.trim()) {
       const inWork = !!processBody?.contains(answerEl);
       answerEl.replaceWith(transcriptTurn({ role: inWork ? null : speaker("assistant"), text: answerText, markdown: true }));
@@ -194,6 +254,7 @@ export async function streamAsk(
   };
   const settleInterrupted = ()       => {
     closeThought();
+    paintWords();
     // Keep partial words readable after Stop even when the caller has retired this send.
     // Reparent its own turn rather than asking that caller to append to a newer generation.
     if (answerEl && process?.contains(answerEl)) {
@@ -225,17 +286,22 @@ export async function streamAsk(
       // its text, then the bare status - a real API error is never papered over.
       let why = "";
       let code                    ;
+      let span                       ;
       try {
-        const parsed = await response.json()                                       ;
+        const parsed = await response.json()                                                                                         ;
         if (typeof parsed.error === "string") why = parsed.error;
         if (typeof parsed.code === "string") code = parsed.code;
+        const s = parsed.span;
+        if (s && typeof s.start === "number" && typeof s.end === "number") span = { start: s.start, end: s.end };
       } catch { /* not JSON: try the plain text */ }
       if (!why) {
         try { why = await response.text(); } catch { /* a body that is neither */ }
       }
       return {
         error: why || (response.status + " " + response.statusText),
+        code,
         locked: code !== undefined && code !== "busy",
+        span,
       };
     }
     reader = response.body.getReader();
@@ -252,6 +318,7 @@ export async function streamAsk(
       if (name === "run") {
         const id = payload.runId;
         if (typeof id === "number") hooks.onRunId(id, payload.continued === true);
+        hooks.onRun?.(payload);
       } else if (name === "delta") {
         const text = typeof payload.text === "string" ? payload.text : "";
         // The first delta builds its turn carrying that piece (an empty turn
@@ -265,14 +332,15 @@ export async function streamAsk(
           // Words said once the work began stand in it, in order: after the step
           // before them, before the tool asks they lead to. Words before any work
           // open the column; the final lifts the closing round's words out below.
-          const turn                 = { role: processBody ? null : speaker("assistant"), text };
+          const turn                 = { role: processBody ? null : speaker("assistant"), text, markdown: true, live: true };
           answerEl = processBody ? addProcess(turn) : addTurn(turn);
           answerText = text;
+          wordsAt = Date.now();
+          rendered = text.trimEnd().length;
+          unrendered = null;
           headed = true;
         } else {
-          const holder = answerEl.querySelector(".tc-text");
-          if (holder) holder.textContent += text;
-          answerText += text;
+          addWords(text);
         }
       } else if (name === "tool") {
         work.tools++;
@@ -297,7 +365,7 @@ export async function streamAsk(
             { label: tr("llm.history.arguments"), body: shown(args), copy: args, copyLabel: tr("logs.copyArguments") },
             {
               label: tr("llm.history.result"),
-              body: text == null ? note(tr("llm.agents.testing"), { busy: true }) : shown(text),
+              body: text == null ? note(tr("llm.stream.running"), { busy: true }) : shown(text),
               copy: text == null ? undefined : text,
               copyLabel: tr("logs.copyResult"),
             },
@@ -332,6 +400,7 @@ export async function streamAsk(
       } else if (name === "final") {
         // The closing answer renders as the markdown it is, whole, its Copy closing it.
         closeThought();
+        dropWordsTimer();
         if (answerEl) answerEl.remove();
         foldProcess();
         const text = String(payload.text || "");
@@ -354,6 +423,7 @@ export async function streamAsk(
           else addTurn({ role: null, code: [factLine([meta])] });
         }
         closeThought();
+        dropWordsTimer();
         answerEl = null;
       } else {
         if (name === "usage") {

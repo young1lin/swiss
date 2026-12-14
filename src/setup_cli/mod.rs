@@ -46,9 +46,11 @@ use crate::remote_cli::{decode_text, read_path_or_stdin, Gateway};
 use manifest::Manifest;
 pub use ask::ask_on;
 pub use connect::{connect_on, ConnectEnv};
+pub use manifest::schema as manifest_schema;
 pub use plan::Options;
 pub use show::show_at;
-use report::{Mode, Report, Status, EXIT_FAILED, EXIT_NO_GATEWAY, EXIT_REFUSED};
+use report::{Mode, Report, Status, EXIT_FAILED, EXIT_NO_GATEWAY};
+pub use report::EXIT_REFUSED;
 use sources::{trim_newline, Source};
 use swiss_core::secure::secretstore::valid_name;
 
@@ -59,7 +61,8 @@ const CONFLICT_RETRIES: usize = 3;
 const SECRET_USAGE: &str = "usage: swiss secret set <name> [--from <env:VAR|file:PATH|dotenv:PATH#KEY>]\n       \
     swiss secret ask <name>... [--wait <seconds>]\n\
     set takes the value from the source or from piped stdin, never from the command line. \
-    ask opens the panel on those names and does not print the sign-in link.";
+    ask opens the panel on those names and does not print the sign-in link. \
+    swiss secret ask --request <id> reads a value with echo off and stores it for a waiting assistant.";
 
 const TERMINAL_REFUSAL: &str = "stdin is a terminal, and a value typed here would echo. Pipe it in, \
     use --from env:VAR, file:PATH or dotenv:PATH#KEY, or have whoever holds it store it on the \
@@ -177,7 +180,7 @@ async fn run_manifest(mode: Mode, argv: &[String]) -> i32 {
         Ok(up) => up,
         Err(error) => return print_outcome(report::no_gateway(mode, &error)),
     };
-    print_outcome(run_on(mode, &up, &parsed, &input, args.options).await)
+    print_outcome(run_on(mode, &up, &parsed, &input, args.options, None).await)
 }
 
 /// One manifest, once it is text.
@@ -192,30 +195,37 @@ pub struct Input {
 /// A plan against the gateway already on `port`: everything `setup plan` does but read its file
 /// and start a gateway.
 pub async fn plan_at(port: u16, input: &Input, options: Options) -> (Value, i32) {
-    run_at(Mode::Plan, port, input, options).await
+    run_at(Mode::Plan, port, input, options, None).await
 }
 
 /// An apply against the gateway already on `port`: everything `setup apply` does but read its file
 /// and start a gateway.
 pub async fn apply_at(port: u16, input: &Input, options: Options) -> (Value, i32) {
-    run_at(Mode::Apply, port, input, options).await
+    run_at(Mode::Apply, port, input, options, None).await
 }
 
-async fn run_at(mode: Mode, port: u16, input: &Input, options: Options) -> (Value, i32) {
+/// A private plan captures the versions of the definitions it is about to change.
+/// The CLI's direct apply keeps its normal reconcile-and-retry semantics.
+pub(crate) async fn assistant_at(port: u16, input: &Input, approved: Option<&Value>) -> Value {
+    let mode = if approved.is_some() { Mode::Apply } else { Mode::Plan };
+    run_at(mode, port, input, Options::default(), Some(approved.unwrap_or(&Value::Null))).await.0
+}
+
+async fn run_at(mode: Mode, port: u16, input: &Input, options: Options, approved: Option<&Value>) -> (Value, i32) {
     match manifest::parse(&input.text, port) {
-        Ok(parsed) => run_on(mode, &GatewayUp { port, started: false }, &parsed, input, options).await,
+        Ok(parsed) => run_on(mode, &GatewayUp { port, started: false }, &parsed, input, options, approved).await,
         Err(problems) => report::refused(mode, &problems),
     }
 }
 
-async fn run_on(mode: Mode, up: &GatewayUp, parsed: &Manifest, input: &Input, options: Options) -> (Value, i32) {
+async fn run_on(mode: Mode, up: &GatewayUp, parsed: &Manifest, input: &Input, options: Options, approved: Option<&Value>) -> (Value, i32) {
     let gw = Gateway::at(up.port);
     let own_build = env!("SWISS_GIT_HASH");
     let gateway_state = async {
         let info = gw.get("/api/info").await?;
         let rows = plugins::wait_until_started(&gw).await?;
         let may_dry_run = info["build"]["hash"].as_str() == Some(own_build);
-        let state = plan::read_state(&gw, parsed, &rows, may_dry_run).await?;
+        let state = plan::read_state(&gw, parsed, &rows, may_dry_run, approved.is_some()).await?;
         Ok::<_, String>((info, state))
     };
     let (info, state) = match gateway_state.await {
@@ -226,6 +236,10 @@ async fn run_on(mode: Mode, up: &GatewayUp, parsed: &Manifest, input: &Input, op
     let mut warnings = parsed.warnings.clone();
     warnings.extend(plan::stale_build(build, own_build));
     let mut items = plan::decide(parsed, &state, &input.base, options, &mut warnings);
+    let basis = approved.map(|_| plan::conditions(parsed, &state, &mut items));
+    if mode == Mode::Apply && basis.as_ref() != approved {
+        return (json!({ "ok": false, "error": swiss_host::config_store::PLAN_CHANGED }), EXIT_REFUSED);
+    }
     if mode == Mode::Apply {
         apply::write_all(&gw, parsed, &input.base, &mut items, &mut warnings).await;
         plugins::check(&gw, parsed, options, &mut items).await;
@@ -250,7 +264,11 @@ async fn run_on(mode: Mode, up: &GatewayUp, parsed: &Manifest, input: &Input, op
         next: Vec::new(),
     };
     say_who_acts_next(&mut report, &input.file);
-    report.finish()
+    let (mut document, code) = report.finish();
+    if let (Mode::Plan, Some(basis)) = (mode, basis) {
+        document["basis"] = basis;
+    }
+    (document, code)
 }
 
 /// What waits for a human, and that an Agent runs the same file again afterwards.
@@ -504,7 +522,79 @@ async fn store_secret(gw: &Gateway, name: &str, value: &str) -> Result<Stored, S
     Err("the vault kept changing while this wrote; run it again".into())
 }
 
+/// Finish a parked secret request: read the value with echo off, store it on the vault route,
+/// then tell the assistant it was stored. The decision never carries the value.
+async fn secret_request_finish(id: &str) -> i32 {
+    let up = match ensure_gateway().await {
+        Ok(up) => up,
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    let gw = Gateway::at(up.port);
+    let request = match gw.get(&format!("/api/llm/assistant/requests/{id}")).await {
+        Ok(body) => body,
+        Err(error) => {
+            eprintln!("{error}");
+            return 1;
+        }
+    };
+    let Some(name) = request["name"].as_str() else {
+        eprintln!("the request names nothing");
+        return 1;
+    };
+    let purpose = request["purpose"].as_str().unwrap_or("a secret");
+    // With nobody at a console the request stays parked: reading nothing here would
+    // decline it on the human's behalf.
+    if crate::tool_cli::human_console().is_none() {
+        eprintln!("no console to read {name} with echo off: run this in a terminal (the request stays open)");
+        return 3;
+    }
+    let decision = match swiss_core::platform::read_hidden_line(&crate::agent_cli::secret_prompt(name, purpose)) {
+        Ok(Some(value)) => {
+            let listing = match gw.get("/api/secrets").await {
+                Ok(body) => body,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return 1;
+                }
+            };
+            let Some(rev) = listing["rev"].as_u64() else {
+                eprintln!("the vault response has no revision");
+                return 1;
+            };
+            let (path, body, decision) = crate::agent_cli::secret_submission(name, &value, rev);
+            if let Err(error) = gw.send(reqwest::Method::PUT, &path, Some(body)).await {
+                eprintln!("{error}");
+                return 1;
+            }
+            decision
+        }
+        Ok(None) => json!({ "decision": "declined" }),
+        Err(error) => {
+            eprintln!("could not read the secret: {error}");
+            return 1;
+        }
+    };
+    match gw
+        .send(reqwest::Method::POST, &format!("/api/llm/assistant/calls/{id}"), Some(decision))
+        .await
+    {
+        Ok(_) => 0,
+        Err(error) => {
+            eprintln!("{error}");
+            1
+        }
+    }
+}
+
 async fn secret_ask(argv: &[String]) -> i32 {
+    if let [flag, id] = argv {
+        if flag == "--request" {
+            return secret_request_finish(id).await;
+        }
+    }
     if matches!(argv, [word] if word == "--help" || word == "-h") {
         println!("{SECRET_USAGE}");
         return 0;

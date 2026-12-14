@@ -78,16 +78,26 @@ pub struct Item {
     pub name: String,
     pub status: Status,
     pub extra: Map<String, Value>,
+    /// Present only while applying a saved assistant plan. Never part of a public Setup report.
+    pub expected: Option<Value>,
 }
 
 impl Item {
     pub fn new(kind: &'static str, name: &str, status: Status) -> Self {
-        Item { kind, name: name.to_string(), status, extra: Map::new() }
+        Item { kind, name: name.to_string(), status, extra: Map::new(), expected: None }
     }
 
     pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.note(key, value);
         self
+    }
+
+    /// A non-unique name has no writable version. Keep the guard if the plugin starts mid-apply.
+    pub fn write_path(&self, path: String) -> String {
+        match &self.expected {
+            Some(expected) => format!("{path}?ifConfig={}", expected.as_str().unwrap_or("ambiguous")),
+            None => path,
+        }
     }
 
     pub fn note(&mut self, key: &str, value: impl Into<Value>) {

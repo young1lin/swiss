@@ -66,6 +66,86 @@ impl PageDescriptor {
     }
 }
 
+/// How much a tool call may change (SPEC §host.tools). `page` is the runtime's own and is
+/// not declared here. `secret` is declared only by `swiss_secret_request`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolEffect {
+    /// Changes nothing. It may spend a model.
+    Read,
+    /// Moves a running state and persists nothing beyond that state.
+    Operate,
+    /// Writes a definition, a host-key trust or a skill.
+    Configure,
+    /// Runs something whose effects swiss cannot bound.
+    Exec,
+    /// Asks a human for a secret. The value never enters the tool's arguments or its answer.
+    Secret,
+}
+
+impl ToolEffect {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolEffect::Read => "read",
+            ToolEffect::Operate => "operate",
+            ToolEffect::Configure => "configure",
+            ToolEffect::Exec => "exec",
+            ToolEffect::Secret => "secret",
+        }
+    }
+}
+
+/// Where a call goes (SPEC §host.tools). The handler itself is not part of the declaration:
+/// the running instance registers it and loses it at stop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolBinding {
+    /// An existing route. `{name}` in the path is argument `name`, percent-encoded.
+    Route { method: String, path: String },
+    /// A run submitted to the coordinator and awaited to its terminal state.
+    Run { action: String },
+    /// Registered through [`crate::host::scope::PluginScope::tool`] while the instance runs.
+    Handler,
+}
+
+/// What a route's answer keeps (SPEC §host.tools). An empty `keep` keeps the whole answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolAnswer {
+    /// JSON pointers retained from the route's body. Empty means the whole body.
+    pub keep: Vec<String>,
+    /// The byte ceiling. 16 KiB unless a declaration sets its own, never above 64 KiB.
+    pub max_bytes: usize,
+}
+
+impl ToolAnswer {
+    pub const DEFAULT_MAX_BYTES: usize = 16 * 1024;
+    pub const MAX_MAX_BYTES: usize = 64 * 1024;
+}
+
+impl Default for ToolAnswer {
+    fn default() -> Self {
+        Self {
+            keep: Vec::new(),
+            max_bytes: Self::DEFAULT_MAX_BYTES,
+        }
+    }
+}
+
+/// One tool a plugin offers (SPEC §host.tools). Data only: the registry collects these at
+/// registration, and the instance supplies a handler later if the binding asks for one.
+#[derive(Clone, Debug)]
+pub struct ToolDecl {
+    /// `[a-z][a-z0-9_]{0,63}`, the owner's id and `_` first.
+    pub name: String,
+    pub effect: ToolEffect,
+    /// A few English words. The panel's fallback when a locale key is missing.
+    pub label: String,
+    /// Model-facing English, static, at most 1024 characters.
+    pub description: String,
+    /// A JSON Schema object with `additionalProperties: false`. No `actor` property.
+    pub schema: Value,
+    pub binding: ToolBinding,
+    pub answer: ToolAnswer,
+}
+
 /// The static declaration of one plugin (SPEC §host.lifecycle, contribution 1+5). Built by its factory
 /// at registration and frozen there: descriptors describe what IS linked into this binary.
 #[derive(Clone, Debug)]
@@ -99,6 +179,9 @@ pub struct PluginDescriptor {
     /// the panel can say "Data depends on connection-catalog, currently no provider" —
     /// a dependency stated as data, not discovered by reading another plugin's source.
     pub requires: Vec<String>,
+    /// Tools the assistant may call (SPEC §host.tools). Empty for a plugin that offers none.
+    /// Declarations stay listed while the plugin is off; handlers do not.
+    pub tools: Vec<ToolDecl>,
 }
 
 /// The lifecycle of one plugin (SPEC §host.lifecycle). `Idle` is reserved for plugins that are enabled

@@ -16,10 +16,12 @@
 
 import { isMcpKind } from "../util.js";
 import { loadList, mcpChipText } from "../polling.js";
-import { loadCalls, loadMeta, loadPage, pageState, stopCallWatch } from "../detail.js";
+import { loadCalls, loadMeta, loadPage, openDetail, pageState, showTab, stopCallWatch } from "../detail.js";
 import { renderPane } from "../pane.js";
 import { histClose } from "../run-history.js";
-import { mcpDetail } from "../mcp-state.js";
+import { mcpDetail, mcpRows } from "../mcp-state.js";
+                                                  
+import { nameInput, notListed, showAction } from "../assistant/page-actions.js";
 import { followMcpServers } from "../mcp-live.js";
 
 let stopServers                      = null;
@@ -46,6 +48,31 @@ export async function refresh() {
   if (isMcpKind(d.tab)) { d[d.tab] = pageState(); await loadPage(d.name, d.tab); }
 }
 export function countText() { return mcpChipText(); }
+
+const DETAIL_TABS = ["tools", "resources", "prompts", "run", "config", "logs"];
+
+/** SPEC §panel.assistant Page hooks: the servers with their state, and the detail in front. A
+ *  server's failure reason stays off: it is the far side's words. */
+export function agentContext()                          {
+  const d = mcpDetail();
+  return {
+    servers: mcpRows().map((r) => ({
+      name: r.name, type: r.type, lifecycle: r.lifecycle, state: r.state, group: r.group ?? null,
+      ...(r.oauth ? { oauth: r.oauth } : {}),
+    })),
+    open: d ? { name: d.name, tab: d.tab } : null,
+  };
+}
+export function agentActions()               {
+  const tab = { type: "string", enum: DETAIL_TABS, description: "the detail's tab; Run shows the form and runs nothing" };
+  return [showAction("open", "Show one MCP server's detail on this page, on a tab if named.", nameInput("MCP server", { tab }), (input) => {
+    const name = typeof input.name === "string" ? input.name : "";
+    if (!mcpRows().some((r) => r.name === name)) throw notListed("MCP server", name);
+    openDetail(name);
+    if (typeof input.tab === "string" && mcpDetail()?.tab !== input.tab) showTab(input.tab);
+    return { tab: mcpDetail()?.tab ?? null };
+  })];
+}
 export function unmount() {
   if (stopServers) stopServers();
   stopServers = null;

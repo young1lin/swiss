@@ -315,7 +315,7 @@ masked if anything secret-looking appears.
 
 ## 7. SPEC and docs in the same commit
 
-- §llm.agents Compaction (`docs/spec/0013-llm.md:277`): "the Data page's today" becomes "the
+- §llm.agents Compaction (`docs/spec/0013-llm/02-agents.md:122`): "the Data page's today" becomes "the
   Data page's and the Agents Test's". Name the Test's instruction sections and say that the
   Test's tools are the sheet's picks, declared.
 - §llm.api (the route list around `agents/test/cancel`, line ~657): the new `POST

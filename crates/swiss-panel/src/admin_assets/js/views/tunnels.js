@@ -18,9 +18,11 @@
    module by design — all data, rendering and actions live in ../tunnels.js and ../polling.js;
    this file only states which scope the page mounts, so the Context Bar's page switcher and
    the deep link #tunnels (kept for saved links) land on connections. */
-import { mountTunnelsPage, refreshTunnelsPage, tunnelsCountText, unmountTunnelsPage } from "../tunnels.js";
+import { mountTunnelsPage, refreshTunnelsPage, tunnelsAgentActions, tunnelsAgentContext, tunnelsCountText, unmountTunnelsPage } from "../tunnels.js";
 
 export function mount() { return mountTunnelsPage("conns"); }
 export function refresh() { return refreshTunnelsPage(); }
 export function countText() { return tunnelsCountText("conns"); }
 export function unmount() { unmountTunnelsPage(); }
+export function agentContext() { return tunnelsAgentContext("conns"); }
+export function agentActions() { return tunnelsAgentActions("conns"); }

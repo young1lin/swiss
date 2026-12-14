@@ -51,6 +51,7 @@ impl PluginFactory for Fake {
             routes: vec!["/api/alpha".into()],
             restart_on_config_change: false,
             requires: Vec::new(),
+            tools: Vec::new(),
         }
     }
 

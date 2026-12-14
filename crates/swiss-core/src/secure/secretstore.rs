@@ -271,6 +271,17 @@ pub fn mask_values() -> Vec<String> {
     values
 }
 
+/// Byte offsets of the first stored value of 8 bytes or more inside `text`. The value
+/// itself is not returned.
+pub fn stored_span(text: &str) -> Option<(usize, usize)> {
+    for value in mask_values() {
+        if let Some(start) = text.find(value.as_str()) {
+            return Some((start, start + value.len()));
+        }
+    }
+    None
+}
+
 /// `text` with every stored value masked (SPEC §host.vault): the last guard on what goes back
 /// to a model, whatever put the value there - a file a command wrote, a config read back, an
 /// error echoing a header. A mask, not a seal: a value a command re-encodes passes it.

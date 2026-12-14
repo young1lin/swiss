@@ -1466,7 +1466,8 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
             });
             admin_json(StatusCode::OK, json!({ "mcps": rows, "groups": ctx.store.get_groups() }))
         })
-        .post(|State(ctx): State<Arc<AppContext>>, body: crate::reply::NodeBody| async move {
+        .post(|State(ctx): State<Arc<AppContext>>, Query(query): Query<std::collections::HashMap<String, String>>,
+               body: crate::reply::NodeBody| async move {
             let body = body.0;
             let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
             if !name_ok(&name) {
@@ -1475,7 +1476,12 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
                     &format!("invalid name '{name}' (use letters, digits, - or _)"),
                 );
             }
-            if ctx.registry.has(&name) || ctx.store.has(&name) {
+            let taken = ctx.registry.has(&name) || ctx.store.has(&name);
+            let expected = query.get("ifConfig");
+            if expected.is_some_and(|version| version != "absent" || taken) {
+                return admin_error(StatusCode::CONFLICT, swiss_host::config_store::PLAN_CHANGED);
+            }
+            if taken {
                 return admin_error(StatusCode::CONFLICT, &format!("name already exists: {name}"));
             }
             let def = match build_def(&body, &["name", "enabled", "start"]) {
@@ -1489,6 +1495,9 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
             let start = enabled && body.get("start").map(as_bool).unwrap_or(true);
             match add_managed(&ctx, &name, def, enabled, start).await {
                 Ok(lifecycle) => admin_json(StatusCode::CREATED, json!({ "name": name, "type": type_, "lifecycle": lifecycle })),
+                Err(err) if expected.is_some() && (err.starts_with("managed MCP already exists:") || err.contains("already registered")) => {
+                    admin_error(StatusCode::CONFLICT, swiss_host::config_store::PLAN_CHANGED)
+                }
                 Err(err) => {
                     let status = if err.contains("already registered") { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
                     admin_error(status, &err)
@@ -2312,18 +2321,24 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
             }
             admin_json(StatusCode::OK, json!({ "name": name, "deleted": true }))
         })
-        .put(|State(ctx): State<Arc<AppContext>>, Path(name): Path<String>, body: crate::reply::NodeBody| async move {
+        .put(|State(ctx): State<Arc<AppContext>>, Path(name): Path<String>,
+              Query(query): Query<std::collections::HashMap<String, String>>, body: crate::reply::NodeBody| async move {
             // Edit an MCP's config and restart it. Managed MCPs persist to managed.json;
             // config-file MCPs persist as an override (also managed.json), so the committed
             // gateway.config.json keeps its ${ENV} refs — an override stores the reference
             // rather than the resolved secret.
             let Some(entry) = ctx.registry.get(&name) else {
+                if query.contains_key("ifConfig") {
+                    return admin_error(StatusCode::CONFLICT, swiss_host::config_store::PLAN_CHANGED);
+                }
                 return admin_error(StatusCode::NOT_FOUND, &format!("unknown MCP: {name}"));
             };
-            let current = entry.data.read().ok().map(|d| d.def.clone());
+            let Ok((current, source)) = entry.data.read().map(|d| (d.def.clone(), d.source)) else {
+                return admin_error(StatusCode::INTERNAL_SERVER_ERROR, "entry poisoned");
+            };
             let body = body.0;
             let unmasked = match body.as_object() {
-                Some(obj) => unmask_body(obj, current.as_ref()),
+                Some(obj) => unmask_body(obj, Some(&current)),
                 None => Map::new(),
             };
             let def = match build_def(&Value::Object(unmasked), &[]) {
@@ -2334,14 +2349,11 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
                 Ok(adapter) => adapter,
                 Err(err) => return admin_error(StatusCode::BAD_REQUEST, &err),
             };
-            let source = entry.data.read().ok().map(|d| d.source);
-            let persist = if source == Some(swiss_mcp::registry::Source::Config) {
-                ctx.store.upsert_override(&name, def.clone())
-            } else {
-                ctx.store.update_def(&name, def.clone())
-            };
-            if let Err(err) = persist {
-                return admin_error(StatusCode::BAD_REQUEST, &err);
+            let expected = query.get("ifConfig").map(|version| (version.as_str(), &current));
+            match ctx.store.save_definition(&name, def.clone(), source == swiss_mcp::registry::Source::Config, expected) {
+                Ok(true) => {}
+                Ok(false) => return admin_error(StatusCode::CONFLICT, swiss_host::config_store::PLAN_CHANGED),
+                Err(err) => return admin_error(StatusCode::BAD_REQUEST, &err),
             }
             // An edit is not a start. A stopped MCP that came back up because its connection
             // string was corrected reads as the panel ignoring the Stop — so a stopped one stays
@@ -2357,7 +2369,8 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
     // Live details: state, reason, config (secrets masked) and, for proc, captured stderr.
     r = r.route(
         "/api/mcps/{name}/details",
-        get(|State(ctx): State<Arc<AppContext>>, Path(name): Path<String>| async move {
+        get(|State(ctx): State<Arc<AppContext>>, Path(name): Path<String>,
+             Query(query): Query<std::collections::HashMap<String, String>>| async move {
             let Some(entry) = ctx.registry.get(&name) else {
                 return admin_error(StatusCode::NOT_FOUND, &format!("unknown MCP: {name}"));
             };
@@ -2378,6 +2391,9 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
                 "config": serde_json::to_value(mask_def(&d.def)).unwrap_or(Value::Null),
                 "tunnels": tunnels,
             });
+            if query.get("forPlan").is_some_and(|flag| flag == "1") {
+                body["configVersion"] = json!(swiss_host::config_store::plan_version(&d.def.0));
+            }
             // `reason` is absent, never null, until there is one (JSON.stringify drops undefined).
             let reason = if d.lifecycle == Lifecycle::Error {
                 d.error.clone()

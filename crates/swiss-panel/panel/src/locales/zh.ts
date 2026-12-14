@@ -25,6 +25,7 @@ import dataMongo from "./zh/data-mongo.js";
 import data from "./zh/data.js";
 import ops from "./zh/ops.js";
 import shell from "./zh/shell.js";
+import assistant from "./zh/assistant.js";
 
 const zh: Record<string, string> = {
   ...memory,
@@ -34,6 +35,7 @@ const zh: Record<string, string> = {
   ...data,
   ...ops,
   ...shell,
+  ...assistant,
 };
 
 export default zh;

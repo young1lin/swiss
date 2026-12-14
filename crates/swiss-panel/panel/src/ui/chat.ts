@@ -37,6 +37,12 @@ import { tr, trn } from "../i18n.js";
 import { iconBtn } from "./button.js";
 import { iconNode } from "./icon.js";
 
+/** A pick button's face (chat/model-pick.ts): the name, a muted second word after it that gives
+ *  way first when the row is narrow, then the chevron. */
+export function pickFace(name: string, word: string | null): HChild[] {
+  return [h("span", { class: "pick-name" }, name), word ? h("span", { class: "pick-effort" }, word) : null, iconNode("chevron-up")];
+}
+
 export interface ChatPaneOpts {
   id?: string;
   /** The pane's name: its caption and its accessible label. */

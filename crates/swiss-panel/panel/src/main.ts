@@ -53,6 +53,7 @@ import { UI_SCALES, scalePref, setScale } from "./ui/ui-scale.js";
 import { closeSheet, initSheet, sheetOpen } from "./ui/sheet.js";
 import { grip } from "./ui/grip.js";
 import { initDesktop } from "./desktop.js";
+import { mountAssistant } from "./assistant/dock.js";
 
 /* The dictionary resolves before anything paints (SPEC §panel.i18n): this top-level await is
    the whole reason a Chinese screen never flashes English chrome — every statement below
@@ -249,6 +250,7 @@ installBus({
   notice: mountBusLine,
 });
 watchPluginInventory(); // HOST.PLUGINS for the life of the page (SPEC §host.plugins)
+mountAssistant(); // the dock over every page, shown while the llm module serves (SPEC §panel.assistant)
 watchTokens(); // HOST.TOKENS for the life of the page (SPEC §host.tokens)
 watchMemoryChip(); // HOST.MEMORY while this document is visible (SPEC §host.memory)
 busOnResync(() => { void loadInfo(); }); // /api/info once per WELCOME (SPEC §bus.link)
