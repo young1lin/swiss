@@ -27,6 +27,7 @@ use serde_json::Value;
 use swiss_host::config::ServerDef;
 
 use super::tool_server::{Engine, ToolServer};
+use super::change::ChangeSignal;
 use super::{rmcp_endpoint, Adapter, McpEndpoint, ResourceToggle, ToolToggle};
 
 /// A boxed, Send future — the crate deliberately carries no `futures` dependency, so the lazy
@@ -215,6 +216,9 @@ pub struct DirectAdapter<E: Engine> {
     name: Arc<std::sync::RwLock<String>>,
     disabled: ToolToggle,
     resources_on: ResourceToggle,
+    /// The wake-up channel for live subscriptions/listen streams — the admin routes fire it
+    /// after a toggle (see `change.rs`).
+    change: ChangeSignal,
     log: std::sync::Arc<crate::calls::CallLog>,
 }
 
@@ -250,6 +254,7 @@ impl<E: Engine> DirectAdapter<E> {
             name: Arc::new(std::sync::RwLock::new(name.to_string())),
             disabled: Arc::new(std::sync::RwLock::new(disabled)),
             resources_on: Arc::new(std::sync::atomic::AtomicBool::new(resources_on)),
+            change: ChangeSignal::new(),
             log,
         }
     }
@@ -268,6 +273,7 @@ impl<E: Engine + 'static> Adapter for DirectAdapter<E> {
         let engine: Arc<dyn Engine> = self.engine.clone();
         let disabled = self.disabled.clone();
         let resources_on = self.resources_on.clone();
+        let change = self.change.clone();
         let log = self.log.clone();
         Ok(rmcp_endpoint(move |source| ToolServer {
             engine: engine.clone(),
@@ -275,6 +281,7 @@ impl<E: Engine + 'static> Adapter for DirectAdapter<E> {
             resources_on: resources_on.load(std::sync::atomic::Ordering::SeqCst),
             source,
             log: log.clone(),
+            change: change.clone(),
         }))
     }
 
@@ -307,6 +314,10 @@ impl<E: Engine + 'static> Adapter for DirectAdapter<E> {
 
     fn resource_toggle(&self) -> Option<ResourceToggle> {
         Some(self.resources_on.clone())
+    }
+
+    fn change_signal(&self) -> Option<ChangeSignal> {
+        Some(self.change.clone())
     }
 }
 
@@ -866,6 +877,46 @@ mod tests {
 
         toggle.write().unwrap().clear();
         assert_eq!(tool_names(&endpoint).await.len(), 2);
+    }
+
+    use crate::adapters::change::testkit::{post_listen, sse_until};
+
+    #[tokio::test]
+    async fn a_subscriptions_listen_stream_pushes_toggle_changes() {
+        // The reported symptom: Claude Code (protocol 2026-07-28) opens subscriptions/listen
+        // and the unimplemented hook answered {"code":-32601,"message":"subscriptions/listen"}.
+        // This gateway serves the MCP, so the request must open the stream it asked for — and
+        // a toggle must ARRIVE on it, not wait for the client's next list.
+        let (a, _) = adapter(json!({ "type": "fake" }));
+        let endpoint = a.build().await.expect("build");
+        let (status, content_type, mut stream) = post_listen(&endpoint).await;
+        let mut seen = String::new();
+        if !content_type.starts_with("text/event-stream") {
+            // A terminal error body: drain it whole so the failure shows the server's words.
+            let _ = sse_until(&mut stream, "\u{0}", &mut seen).await;
+            panic!(
+                "a subscriptions/listen POST must open an SSE stream, got {status} {content_type}: {seen}"
+            );
+        }
+        assert!(
+            sse_until(&mut stream, "notifications/subscriptions/acknowledged", &mut seen).await,
+            "the stream must open with the subscription acknowledgment; got: {seen}"
+        );
+        // A tool toggle pushes notifications/tools/list_changed — swap the set, then fire the
+        // signal, exactly as the admin route does (adminapi.rs).
+        a.tool_toggle().unwrap().write().unwrap().insert("fake_write".into());
+        a.change_signal().unwrap().fire(crate::adapters::change::ChangeKind::Tools);
+        assert!(
+            sse_until(&mut stream, "notifications/tools/list_changed", &mut seen).await,
+            "a tool toggle must push notifications/tools/list_changed; got: {seen}"
+        );
+        // The resources master switch pushes its own category, nothing else.
+        a.resource_toggle().unwrap().store(false, Ordering::SeqCst);
+        a.change_signal().unwrap().fire(crate::adapters::change::ChangeKind::Resources);
+        assert!(
+            sse_until(&mut stream, "notifications/resources/list_changed", &mut seen).await,
+            "the resource master switch must push notifications/resources/list_changed; got: {seen}"
+        );
     }
 
     #[tokio::test]

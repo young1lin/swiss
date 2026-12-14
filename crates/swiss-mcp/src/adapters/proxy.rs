@@ -35,13 +35,15 @@ use rmcp::model::{
     ListPromptsRequestMethod, ListPromptsResult, ListResourceTemplatesRequestMethod,
     ListResourcesRequestMethod, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
     PromptsCapability, ReadResourceRequestMethod, ReadResourceRequestParams, ReadResourceResponse,
-    ReadResourceResult, ResourcesCapability, ServerCapabilities, ServerConfig, ToolsCapability,
+    ReadResourceResult, ResourcesCapability, ServerCapabilities, ServerConfig, SubscriptionFilter,
+    ToolsCapability,
 };
-use rmcp::service::{MaybeSendFuture, RequestContext};
+use rmcp::service::{MaybeSendFuture, RequestContext, SubscriptionContext};
 use rmcp::{RoleServer, ServerHandler};
 use serde_json::{json, Map, Value};
 
 use super::ToolToggle;
+use super::change::ChangeSignal;
 use crate::calls::{self, CallSource};
 use swiss_core::log;
 
@@ -210,6 +212,9 @@ pub struct ProxyOpts {
     /// contract — the remote keeping its own copy of the tool changes nothing for a client that
     /// can neither see nor call it.
     pub disabled: ToolToggle,
+    /// The adapter's change channel — the wake-up every live subscriptions/listen stream of
+    /// this MCP subscribes to (see `change.rs`).
+    pub change: ChangeSignal,
     /// Where calls through this proxy are recorded - the app's CallLog, threaded from
     /// make_adapter through the adapter into every per-request server it builds.
     pub log: std::sync::Arc<crate::calls::CallLog>,
@@ -229,6 +234,8 @@ pub struct ProxyServer {
     call_timeout_ms: Option<u64>,
     /// Live disabled-tool set, shared with the adapter (see ProxyOpts::disabled).
     disabled: ToolToggle,
+    /// The adapter's change channel (see ProxyOpts::change).
+    change: ChangeSignal,
     source: CallSource,
     log: std::sync::Arc<crate::calls::CallLog>,
 }
@@ -245,6 +252,7 @@ impl ProxyServer {
             expose_prompts,
             call_timeout_ms: opts.call_timeout_ms,
             disabled: opts.disabled,
+            change: opts.change,
             source,
             log: opts.log,
         }
@@ -312,10 +320,15 @@ where
 impl ServerHandler for ProxyServer {
     fn get_info(&self) -> ServerConfig {
         let mut capabilities = ServerCapabilities::default();
-        // Plain `tools: {}` — unlike the direct adapters there is no toggleable tool list here,
-        // so no `listChanged` is announced. Resource/prompt capabilities appear only when the
-        // toggle allows AND the remote negotiated them.
-        capabilities.tools = Some(ToolsCapability::default());
+        // `listChanged` is announced for TOOLS only: the tool toggle fires the change signal
+        // and every live subscriptions/listen stream pushes the notification (change.rs), as
+        // with the direct adapters. A proxied MCP's resource exposure is def-static — there is
+        // no runtime switch, so nothing can ever fire a resource change here — and promising
+        // one would hand a subscribing client silence. The direct adapters (which DO have the
+        // resources master switch) are the ones that announce it.
+        let mut tools_cap = ToolsCapability::default();
+        tools_cap.list_changed = Some(true);
+        capabilities.tools = Some(tools_cap);
         if self.expose_resources {
             capabilities.resources = Some(ResourcesCapability::default());
         }
@@ -330,6 +343,24 @@ impl ServerHandler for ProxyServer {
             info = info.with_instructions(description.clone());
         }
         info
+    }
+
+    fn accepted_subscription_filter(
+        &self,
+        requested: &SubscriptionFilter,
+    ) -> Option<SubscriptionFilter> {
+        // Tools only, matching what get_info announces above: resources are exposed or not by
+        // the def alone, so a resource-change subscription could never fire (see the
+        // capabilities comment). The SDK intersects this with the request and the advertised
+        // capabilities on top (change.rs).
+        super::change::accepted_filter(requested, false)
+    }
+
+    fn listen(
+        &self,
+        context: SubscriptionContext,
+    ) -> impl Future<Output = Result<(), ErrorData>> + MaybeSendFuture + '_ {
+        super::change::listen(context, self.change.clone())
     }
 
     fn list_tools(
@@ -713,6 +744,7 @@ mod tests {
                 // before its capabilities are read.
                 remote_caps: None,
                 disabled: Arc::new(RwLock::new(disabled)),
+                change: ChangeSignal::new(),
                 log: crate::calls::test_log(),
             },
             crate::calls::current_source(),

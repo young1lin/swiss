@@ -24,9 +24,11 @@
 //! write back. `gen` is the staleness fence for health probes, and the tombstone flag is set
 //! before the stop is awaited so a queued start cannot build on a deleted entry.
 //!
-//! One deliberate deviation: the Node build's per-handler notifier (tool/resource toggle fan-out
-//! to `subscriptions/listen` streams) has no counterpart under rmcp's stateless session mode —
-//! toggles take effect on the client's next list, and the panel re-polls. See SPEC §product.
+//! The Node build's per-handler notifier (tool/resource toggle fan-out to
+//! `subscriptions/listen` streams) lives again as the adapters' change signal
+//! (adapters/change.rs): a toggle wakes every held-open listen stream, which pushes the
+//! matching list-changed notification over the client's own POST. Clients that never listen
+//! still see the change on their next list, and the panel still re-polls. See SPEC §mcp.protocol.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

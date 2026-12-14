@@ -42,6 +42,7 @@ use swiss_host::config::ServerDef;
 use swiss_host::managed::{now_ms, ManagedEntry, RevisionRec};
 use swiss_host::mask::{mask_def, unmask_body};
 use swiss_host::mem::get_memory_info;
+use swiss_mcp::adapters::change::ChangeKind;
 use swiss_mcp::adapters::make_adapter;
 use swiss_mcp::calls::{with_call_source_panel, CALLS_PAGE_SIZE};
 use swiss_mcp::paging::{list_page, PageCache, PAGE_SIZE};
@@ -2643,7 +2644,8 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
 
     // Toggle this MCP's resources on or off (all of them — the master switch). Live: the
     // provider answers an empty list while off, and the resources capability stays announced.
-    // (The push notification to held-open clients is a Phase-4 deviation — see registry.rs.)
+    // The change signal wakes every held-open subscriptions/listen stream, which pushes
+    // notifications/resources/list_changed (adapters/change.rs).
     r = r.route(
         "/api/mcps/{name}/resources-toggle",
         post(
@@ -2653,9 +2655,13 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
                 let Some(entry) = ctx.registry.get(&name) else {
                     return admin_error(StatusCode::NOT_FOUND, &format!("unknown MCP: {name}"));
                 };
-                let (toggle, type_) = match entry.data.read() {
-                    Ok(d) => (d.adapter.resource_toggle(), d.adapter.kind().to_string()),
-                    Err(_) => (None, String::new()),
+                let (toggle, signal, type_) = match entry.data.read() {
+                    Ok(d) => (
+                        d.adapter.resource_toggle(),
+                        d.adapter.change_signal(),
+                        d.adapter.kind().to_string(),
+                    ),
+                    Err(_) => (None, None, String::new()),
                 };
                 let Some(toggle) = toggle else {
                     return admin_error(
@@ -2675,6 +2681,9 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
                     return admin_error(StatusCode::BAD_REQUEST, &err);
                 }
                 toggle.store(on, std::sync::atomic::Ordering::SeqCst);
+                if let Some(signal) = signal {
+                    signal.fire(ChangeKind::Resources);
+                }
                 if let Ok(mut d) = entry.data.write() {
                     d.res_page = None; // the cached list no longer matches
                 }
@@ -2685,14 +2694,20 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
 
     // Toggle one tool on or off. Live: mutates the shared toggle the next make_server() reads,
     // so the change is visible to the next tools/list with no restart; persisted so it survives
-    // one.
+    // one. The change signal wakes every held-open subscriptions/listen stream, which pushes
+    // notifications/tools/list_changed (adapters/change.rs).
     r = r.route(
         "/api/mcps/{name}/tools/{tool}",
         post(|State(ctx): State<Arc<AppContext>>, Path((name, tool)): Path<(String, String)>, body: crate::reply::NodeBody| async move {
             let Some(entry) = ctx.registry.get(&name) else {
                 return admin_error(StatusCode::NOT_FOUND, &format!("unknown MCP: {name}"));
             };
-            let toggle = entry.data.read().ok().and_then(|d| d.adapter.tool_toggle());
+            let (toggle, signal) = entry
+                .data
+                .read()
+                .ok()
+                .map(|d| (d.adapter.tool_toggle(), d.adapter.change_signal()))
+                .unwrap_or((None, None));
             let Some(toggle) = toggle else {
                 let type_ = entry.data.read().ok().map(|d| d.adapter.kind().to_string()).unwrap_or_default();
                 return admin_error(
@@ -2734,6 +2749,9 @@ pub fn mount(_ctx: Arc<AppContext>) -> Router<Arc<AppContext>> {
             }
             if let Ok(mut set) = toggle.write() {
                 *set = next;
+            }
+            if let Some(signal) = signal {
+                signal.fire(ChangeKind::Tools);
             }
             if let Ok(mut d) = entry.data.write() {
                 d.tool_page = None; // the cached (filtered) list no longer matches

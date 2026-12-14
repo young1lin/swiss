@@ -649,7 +649,60 @@ async fn mcp_post(
     // back (over the 16 MB cap) cannot be replayed either: re-emitting the ORIGINAL headers
     // with an empty body would hand the client a 200 with a truncated payload, so the honest
     // answer is an error of our own.
+    //
+    // EXCEPT an accepted subscriptions/listen: its answer (adapters/change.rs) is an
+    // open-ended event stream that ends only when the client hangs up, so there is no whole
+    // to buffer, and waiting for one would hold every byte — the acknowledgment included —
+    // until the connection dies. Such an answer rides through untouched, and the traffic log
+    // records the exchange with no captured reply (the stream's events are the client's to
+    // keep). Two conditions, both required: the request's method is subscriptions/listen
+    // (in stateless mode every successful reply rides SSE framing, and a one-shot reply
+    // inside SSE framing still ends, so buffering it stays right), AND the answer actually
+    // is SSE — a REFUSED listen (an echo or remote MCP's honest -32601) answers finite
+    // application/json, which the buffered path captures for the log like any other reply.
     let (parts, body) = response.into_parts();
+    if parsed_body
+        .as_ref()
+        .and_then(|v| v.get("method"))
+        .and_then(Value::as_str)
+        == Some("subscriptions/listen")
+        && parts
+            .headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|ct| ct.starts_with("text/event-stream"))
+    {
+        let ok = parts.status.as_u16() < 400;
+        let status = parts.status;
+        let response = Response::from_parts(parts, body);
+        match log_policy {
+            LogPolicy::Full => ctx.traffic.record_traffic(
+                &name,
+                parsed_body.as_ref(),
+                Some(&client.label),
+                ok,
+                t0.elapsed().as_millis() as u64,
+                None,
+            ),
+            LogPolicy::MetadataOnly => ctx.traffic.record_traffic(
+                &name,
+                parsed_body.as_ref().map(swiss_mcp::traffic::metadata_only).as_ref(),
+                Some(&client.label),
+                ok,
+                t0.elapsed().as_millis() as u64,
+                None,
+            ),
+            LogPolicy::Disabled => {}
+        }
+        swiss_core::log::log(
+            "info",
+            "request",
+            Some(
+                json!({ "path": name, "ms": t0.elapsed().as_millis() as u64, "status": status.as_u16() }),
+            ),
+        );
+        return response;
+    }
     let response_bytes = match axum::body::to_bytes(body, 16 * 1024 * 1024).await {
         Ok(b) => b,
         Err(err) => {

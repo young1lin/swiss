@@ -50,6 +50,7 @@ use serde_json::{json, Value};
 
 use swiss_host::config::ServerDef;
 
+use super::change::ChangeSignal;
 use super::direct::{def_bool, BoxFut, Lazy};
 use super::proxy::{assert_proxy_url, outbound_client, ProxyOpts, ProxyServer, RemoteMcp};
 use super::{rmcp_endpoint, Adapter, McpEndpoint};
@@ -644,6 +645,8 @@ pub struct HttpAdapter {
     /// Disabled tool names, shared live with every per-request ProxyServer (see
     /// ProxyOpts::disabled — the deliberate divergence note lives there).
     disabled: super::ToolToggle,
+    /// The wake-up channel for live subscriptions/listen streams (see `change.rs`).
+    change: ChangeSignal,
     expose_prompts: bool,
     /// The MCP's registry name, followed across renames — the call log is filed under the
     /// engine's view of this cell, read fresh at call time.
@@ -728,6 +731,7 @@ impl HttpAdapter {
             expose_resources,
             expose_prompts,
             disabled: Arc::new(std::sync::RwLock::new(disabled)),
+            change: ChangeSignal::new(),
             name: name_cell,
             conn,
             log,
@@ -754,6 +758,7 @@ impl HttpAdapter {
         let expose_resources = self.expose_resources;
         let expose_prompts = self.expose_prompts;
         let disabled = self.disabled.clone();
+        let change = self.change.clone();
         let log = self.log.clone();
         move |source| {
             ProxyServer::new(
@@ -766,6 +771,7 @@ impl HttpAdapter {
                     call_timeout_ms: None,
                     remote_caps: Some(session.caps.clone()),
                     disabled: disabled.clone(),
+                    change: change.clone(),
                     log: log.clone(),
                 },
                 source,
@@ -782,6 +788,10 @@ impl Adapter for HttpAdapter {
 
     fn tool_toggle(&self) -> Option<super::ToolToggle> {
         Some(self.disabled.clone())
+    }
+
+    fn change_signal(&self) -> Option<ChangeSignal> {
+        Some(self.change.clone())
     }
 
     async fn build(&self) -> Result<McpEndpoint, String> {
@@ -999,6 +1009,50 @@ mod tests {
         let disabled = a.tool_toggle().expect("http adapters carry a tool toggle");
         let names: Vec<String> = disabled.read().unwrap().iter().cloned().collect();
         assert_eq!(names, vec!["hidden"], "non-string entries are dropped");
+    }
+
+    #[tokio::test]
+    async fn a_proxied_listen_stream_pushes_a_tool_toggle_to_the_client() {
+        // The topology of the -32601 report: a remote MCP proxied over streamable HTTP, a
+        // client on protocol 2026-07-28. The fake remote negotiates empty capabilities, so
+        // only tools are exposed — exactly what a proxied search relay looks like.
+        // The fake's /mcp gate takes one static bearer (no OAuth flow involved): hand it
+        // over as a plain def header, the way a metered relay's API key rides a def.
+        let remote = fake_oauth_remote(FakeOauthState {
+            current: Some("static".into()),
+            ..FakeOauthState::default()
+        })
+        .await;
+        let a = HttpAdapter::new(
+            &def(json!({
+                "type": "http",
+                "url": format!("{}/mcp", remote.base),
+                "headers": { "Authorization": "Bearer static" },
+            })),
+            "proxy-listen",
+            crate::calls::test_log(),
+        )
+        .expect("adapter");
+        let endpoint = a.build().await.expect("the adapter connects");
+        use crate::adapters::change::testkit::{post_listen, sse_until};
+        let (status, content_type, mut stream) = post_listen(&endpoint).await;
+        let mut seen = String::new();
+        if !content_type.starts_with("text/event-stream") {
+            let _ = sse_until(&mut stream, "\u{0}", &mut seen).await;
+            panic!(
+                "a proxied subscriptions/listen POST must open an SSE stream, got {status} {content_type}: {seen}"
+            );
+        }
+        assert!(
+            sse_until(&mut stream, "notifications/subscriptions/acknowledged", &mut seen).await,
+            "the proxied stream must open with the subscription acknowledgment; got: {seen}"
+        );
+        a.tool_toggle().unwrap().write().unwrap().insert("hidden".into());
+        a.change_signal().unwrap().fire(crate::adapters::change::ChangeKind::Tools);
+        assert!(
+            sse_until(&mut stream, "notifications/tools/list_changed", &mut seen).await,
+            "a proxied tool toggle must push notifications/tools/list_changed; got: {seen}"
+        );
     }
 
     #[test]

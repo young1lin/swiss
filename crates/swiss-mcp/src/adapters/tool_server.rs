@@ -24,10 +24,10 @@ use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData,
     Implementation, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
     PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResult, Resource,
-    ResourceContents, ResourceTemplate, ResourcesCapability, ServerCapabilities, ServerConfig, Tool,
-    ToolsCapability,
+    ResourceContents, ResourceTemplate, ResourcesCapability, ServerCapabilities, ServerConfig,
+    SubscriptionFilter, Tool, ToolsCapability,
 };
-use rmcp::service::{MaybeSendFuture, RequestContext};
+use rmcp::service::{MaybeSendFuture, RequestContext, SubscriptionContext};
 use rmcp::{RoleServer, ServerHandler};
 use serde_json::{json, Map, Value};
 
@@ -433,6 +433,9 @@ pub struct ToolServer {
     pub source: CallSource,
     /// Where the call is recorded: the app's CallLog, threaded in at construction.
     pub log: std::sync::Arc<crate::calls::CallLog>,
+    /// The adapter's change channel: a toggle fires it, every live subscriptions/listen
+    /// stream of this MCP wakes (see `change.rs`).
+    pub change: crate::adapters::change::ChangeSignal,
 }
 
 fn tool_to_rmcp(def: &ToolDef) -> Tool {
@@ -530,6 +533,22 @@ impl ServerHandler for ToolServer {
             info = info.with_instructions(instructions);
         }
         info
+    }
+
+    fn accepted_subscription_filter(
+        &self,
+        requested: &SubscriptionFilter,
+    ) -> Option<SubscriptionFilter> {
+        // get_info already announces listChanged for both lists; a server that cannot keep
+        // the promise must not accept the stream (change.rs).
+        crate::adapters::change::accepted_filter(requested, self.engine.resources().is_some())
+    }
+
+    fn listen(
+        &self,
+        context: SubscriptionContext,
+    ) -> impl Future<Output = Result<(), ErrorData>> + MaybeSendFuture + '_ {
+        crate::adapters::change::listen(context, self.change.clone())
     }
 
     fn list_tools(
@@ -907,6 +926,7 @@ mod tests {
             resources_on: false,
             source: CallSource::default(),
             log: crate::calls::test_log(),
+            change: crate::adapters::change::ChangeSignal::new(),
         };
         crate::introspect::open_session(server).await.expect("a session opens")
     }

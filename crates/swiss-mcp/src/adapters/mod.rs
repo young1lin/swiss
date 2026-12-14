@@ -24,6 +24,7 @@
 //! - `probe` — the panel's in-session view (tools/resources/prompts listing, tool running),
 //!   which opens a throwaway in-memory session per call like `openSession` did.
 
+pub mod change;
 pub mod direct;
 pub mod echo;
 pub mod http;
@@ -323,6 +324,13 @@ pub trait Adapter: Send + Sync {
         None
     }
     fn resource_toggle(&self) -> Option<ResourceToggle> {
+        None
+    }
+
+    /// The wake-up channel this MCP's live `subscriptions/listen` streams hang on (protocol
+    /// 2026-07-28; `change.rs`). `None` (echo, remote) means nothing about this MCP changes
+    /// at runtime, and a listen request keeps its honest Method Not Found.
+    fn change_signal(&self) -> Option<change::ChangeSignal> {
         None
     }
 

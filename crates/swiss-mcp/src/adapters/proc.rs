@@ -482,6 +482,8 @@ pub struct ProcAdapter {
     /// Disabled tool names, shared live with every per-request ProxyServer (see
     /// ProxyOpts::disabled — the deliberate divergence note lives there).
     disabled: super::ToolToggle,
+    /// The wake-up channel for live subscriptions/listen streams (see `change.rs`).
+    change: super::change::ChangeSignal,
     name: Arc<std::sync::RwLock<String>>,
     /// Ring buffer of child stderr. Survives close() on purpose (as it did in Node): the
     /// panel's log view still shows the last run's output after a stop.
@@ -536,6 +538,7 @@ impl ProcAdapter {
             cwd: def.get_str("cwd").map(str::to_string),
             cfg: Arc::new(proxy_cfg_from_def(def)),
             disabled: Arc::new(std::sync::RwLock::new(disabled)),
+            change: super::change::ChangeSignal::new(),
             name: Arc::new(std::sync::RwLock::new(name.to_string())),
             stderr: Arc::new(std::sync::Mutex::new(String::new())),
             live: tokio::sync::Mutex::new(None),
@@ -600,6 +603,10 @@ impl super::Adapter for ProcAdapter {
 
     fn tool_toggle(&self) -> Option<super::ToolToggle> {
         Some(self.disabled.clone())
+    }
+
+    fn change_signal(&self) -> Option<super::change::ChangeSignal> {
+        Some(self.change.clone())
     }
 
     async fn build(&self) -> Result<super::McpEndpoint, String> {
@@ -776,6 +783,7 @@ impl super::Adapter for ProcAdapter {
         let name_cell = self.name.clone();
         let cfg = self.cfg.clone();
         let disabled_cell = self.disabled.clone();
+        let change = self.change.clone();
         let log = self.log.clone();
         Ok(super::rmcp_endpoint(move |source| {
             super::proxy::ProxyServer::new(
@@ -791,6 +799,7 @@ impl super::Adapter for ProcAdapter {
                     // capabilities are read", so the toggles alone decide what is announced.
                     remote_caps: None,
                     disabled: disabled_cell.clone(),
+                    change: change.clone(),
                     log: log.clone(),
                 },
                 source,
